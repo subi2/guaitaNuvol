@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.7.1N
+The sample house is decorated for Christmas from 8 December to 9 January, by the computer's date. / La caseta de mostra surt adornada de Nadal del 8 de desembre al 9 de gener, segons la data de l'ordinador.
+
 ## 0.7.1
 New icon: the Guaita logo made of points. / Icona nova: el logo Guaita fet de punts.
 

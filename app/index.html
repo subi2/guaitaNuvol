@@ -1,13 +1,13 @@
 <!DOCTYPE html>
 <!--
 SPDX-License-Identifier: AGPL-3.0-only
-guaitaNuvol v0.7.1 — visor de núvols de punts E57 (ASTM E2807)
+guaitaNuvol v0.7.1N — visor de núvols de punts E57 (ASTM E2807)
 © 2026 SBS BiM Consulting, Jordi Subirós
 Sense biblioteques de tercers. Mòduls: GuaitaE57 (lector), GuaitaVisorPunts (visor WebGL2), GuaitaEncaix (geometria), GuaitaEN (textos en anglès) i interfície.
 El text del codi és en català; la traducció anglesa és a GuaitaEN.
 -->
 <html lang="ca" data-pwa="1"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>guaitaNuvol v0.7.1</title><link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='96' fill='%23111318'/><polygon points='110,250 250,250 250,110 110,170' fill='%23D7F74A'/><polygon points='262,250 402,250 402,170 262,110' fill='%23FF2DCB'/><rect x='110' y='262' width='140' height='140' fill='%2300E5FF'/><rect x='262' y='262' width='140' height='140' fill='%23FFE100'/></svg>">
+<title>guaitaNuvol v0.7.1N</title><link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='96' fill='%23111318'/><polygon points='110,250 250,250 250,110 110,170' fill='%23D7F74A'/><polygon points='262,250 402,250 402,170 262,110' fill='%23FF2DCB'/><rect x='110' y='262' width='140' height='140' fill='%2300E5FF'/><rect x='262' y='262' width='140' height='140' fill='%23FFE100'/></svg>">
 <style>
 :root{
   --ink:#0E1116; --panel:#171B21; --panel-2:#1E232B; --panel-3:#252B34; --line:#2A313B;
@@ -175,7 +175,7 @@ html[data-theme=light] .btn.acc{border-color:#A8C61E}
 
 <header class="fl" id="barL">
   <div class="brand"><svg aria-hidden="true" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#111318"/><polygon points="110,250 250,250 250,110 110,170" fill="#D7F74A"/><polygon points="262,250 402,250 402,170 262,110" fill="#FF2DCB"/><rect x="110" y="262" width="140" height="140" fill="#00E5FF"/><rect x="262" y="262" width="140" height="140" fill="#FFE100"/></svg><span>GUAITA<b>Nuvol</b></span></div>
-  <button class="ver" id="verTag" title="Quant a guaitaNuvol">v0.7.1</button>
+  <button class="ver" id="verTag" title="Quant a guaitaNuvol">v0.7.1N</button>
   <nav id="menubar" aria-label="Menús" style="display:flex"></nav>
 </header>
 <div class="fl" id="barR">
@@ -775,7 +775,7 @@ if (typeof module !== 'undefined') module.exports = GuaitaEncaix;
    ============================================================ */
 (() => {
   'use strict';
-  const VER = '0.7.1', $ = id => document.getElementById(id), V = GuaitaVisorPunts.V;
+  const VER = '0.7.1N', $ = id => document.getElementById(id), V = GuaitaVisorPunts.V;
   const el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   /* ---------- idioma ----------
@@ -932,21 +932,55 @@ if (typeof module !== 'undefined') module.exports = GuaitaEncaix;
     VP.st.slice = S.slice.on ? [S.slice.z - S.slice.t / 2, S.slice.z + S.slice.t / 2] : null; VP.redraw();
   }
 
+  /* ---------- la caseta, adornada de Nadal: del 8 de desembre al 9 de gener, segons la data de l'ordinador ---------- */
+  const esNadal = (d = new Date()) => d.getMonth() === 11 ? d.getDate() >= 8 : d.getMonth() === 0 && d.getDate() < 10;
+  /* neu: canvia el color dels punts escanejats de la teulada (vora del ràfec, carener i volves soltes) i del terra */
+  const NEU = [214, 228, 244];
+  function neva(p, vora, hw) {
+    const s = 1 - Math.abs(p[0]) / hw, w = 0.05 * Math.sin(p[1] * 5.1 + p[0]) + 0.04 * Math.sin(p[1] * 11.3);
+    return vora ? s < 0.2 + w || s > 0.88 + w || Math.random() < 0.1 : Math.random() < 0.8;
+  }
+  /* finestra encesa a la façana de la porta: marc clar, creu fosca i vidre groc càlid */
+  function finestra(x, z) {
+    const u = Math.abs(x - 1.55), v = Math.abs(z - 1.5); if (u > 0.56 || v > 0.56) return null;
+    return u > 0.47 || v > 0.47 ? [226, 234, 244] : u < 0.035 || v < 0.035 ? [96, 66, 30] : [255, 196, 70];
+  }
+  /* llums, corona i avet: punts sobre cada superfície. A, D: mitja amplada i mitja fondària; o: volada; ze: cota del ràfec; R: carener */
+  function adorns(A, D, o, ze, R, C) {
+    const pos = [], rgb = [], rnd = Math.random, put = (x, y, z, c, k = 1) => { pos.push(x, y, z); rgb.push(c[0] * k, c[1] * k, c[2] * k, 255); };
+    const bola = (c, r, col, n) => { for (let i = 0; i < n; i++) { const z = 2 * rnd() - 1, a = rnd() * 2 * Math.PI, q = Math.sqrt(1 - z * z); put(c[0] + r * q * Math.cos(a), c[1] + r * q * Math.sin(a), c[2] + r * z, col, 0.8 + 0.2 * z); } };
+    const QC = [C.ver, C.mag, C.sud, C.est]; let nb = 0;
+    const tira = (a, b) => { const d = V.sub(b, a), l = Math.hypot(...d), n = Math.round(l / 0.42); for (let i = 0; i < n; i++) { for (let j = 0; j < 14; j++) { const t = (i + j / 14) / n, p = V.add(a, V.mul(d, t)); put(p[0], p[1], p[2] - 0.05 * Math.sin(Math.PI * j / 14), [120, 134, 150]); } const p = V.add(a, V.mul(d, (i + 0.5) / n)); bola([p[0], p[1], p[2] - 0.1], 0.075, QC[nb++ % 4], 90); } };
+    const X = A + o, Y = D + o; tira([X, -Y, ze], [X, Y, ze]); tira([-X, -Y, ze], [-X, Y, ze]); for (const y of [-Y, Y]) { tira([-X, y, ze], [0, y, R]); tira([0, y, R], [X, y, ze]); } tira([0, -Y, R + 0.16], [0, Y, R + 0.16]);
+    /* neu acumulada: ràfecs i carener, amb la vora ondulada */
+    for (const s of [-1, 1]) for (let i = 0; i < 9000; i++) { const y = (2 * rnd() - 1) * Y, h = rnd(), d = 0.05 * Math.sin(y * 5.1) + 0.04 * Math.sin(y * 11.3 + s), t = i % 3 ? h * (0.27 + 1.6 * d) : 1 - h * (0.17 + d); put(s * X * (1 - t), y, ze + (R - ze) * t + 0.03 + 0.06 * rnd(), NEU, 0.86 + 0.14 * rnd()); }
+    /* corona de la porta, amb el llaç */
+    const yp = -D - 0.07; for (let i = 0; i < 1500; i++) { const a = rnd() * 2 * Math.PI, b = rnd() * 2 * Math.PI, r = 0.29 + 0.085 * Math.cos(b); put(r * Math.cos(a), yp - 0.06 * Math.sin(b), 1.5 + r * Math.sin(a), C.ver, 0.55 + 0.45 * rnd()); }
+    for (let i = 0; i < 7; i++) { const a = i / 7 * 2 * Math.PI + 0.3; bola([0.29 * Math.cos(a), yp - 0.08, 1.5 + 0.29 * Math.sin(a)], 0.032, i % 2 ? C.est : C.sud, 30); }
+    for (let i = 0; i < 700; i++) { const s = rnd() < 0.5 ? -1 : 1, t = rnd(); if (i % 3) put(s * t * 0.2, yp - 0.1, 1.19 + (2 * rnd() - 1) * (0.02 + 0.08 * t), C.mag, 0.75 + 0.25 * rnd()); else put(s * (0.02 + 0.09 * t) + 0.03 * rnd(), yp - 0.1, 1.19 - 0.26 * t, C.mag, 0.8); }
+    /* avet de tres pisos: boles, neu a les vores i estrella */
+    const c = [-1.65, -D - 0.95], P = [[0.3, 1.15, 0.72], [0.85, 1.7, 0.56], [1.4, 2.2, 0.4]], con = (k, t) => [P[k][2] * (1 - t), P[k][0] + (P[k][1] - P[k][0]) * t];
+    P.forEach((q, k) => { for (let i = 0; i < [3600, 2500, 1500][k]; i++) { const t = 1 - Math.sqrt(rnd()), a = rnd() * 2 * Math.PI, [r, z] = con(k, t), w = r * (1 + 0.07 * Math.sin(a * 9)); put(c[0] + w * Math.cos(a), c[1] + w * Math.sin(a), z, t < 0.1 && rnd() < 0.6 ? NEU : [122, 178, 46], 0.6 + 0.4 * rnd()); } for (let i = 0, n = [9, 7, 5][k]; i < n; i++) { const a = (i + k * 0.4) / n * 2 * Math.PI, [r, z] = con(k, 0.22 + 0.16 * (i % 2)); bola([c[0] + (r + 0.03) * Math.cos(a), c[1] + (r + 0.03) * Math.sin(a), z], 0.062, [C.mag, C.sud, C.est][(i + k) % 3], 80); } });
+    for (let i = 0; i < 260; i++) { const a = rnd() * 2 * Math.PI; put(c[0] + 0.08 * Math.cos(a), c[1] + 0.08 * Math.sin(a), 0.3 * rnd(), [132, 92, 56]); }
+    for (let i = 0; i < 900; i++) { const a = rnd() * 2 * Math.PI, m = Math.abs(((a / (2 * Math.PI) * 5 + 0.25 + 5) % 1) * 2 - 1), r = (0.075 + 0.125 * m * m) * Math.sqrt(rnd()), g = (rnd() - 0.5) * 0.05; put(c[0] + r * Math.cos(a) * 0.81 - g, c[1] + r * Math.cos(a) * 0.59 + g, 2.32 + r * Math.sin(a), C.est); }
+    return [pos, rgb];
+  }
+
   /* ---------- exemple: la caseta de Guaita, escanejada de veritat des de tres estacions ---------- */
   function makeDemo() {
     const A = 2.6, D = 3.6, E = 2.9, R = 4.7, C = { sud: [0, 229, 255], est: [255, 225, 0], ver: [215, 247, 74], mag: [255, 45, 203], ter: [120, 130, 142], por: [70, 58, 46] }, tri = [];
     const quad = (a, b, c, d, col) => { tri.push([a, b, c, col], [a, c, d, col]); };
     quad([-A, -D, 0], [A, -D, 0], [A, -D, E], [-A, -D, E], C.sud); tri.push([[-A, -D, E], [A, -D, E], [0, -D, R], C.sud]); quad([A, D, 0], [-A, D, 0], [-A, D, E], [A, D, E], C.sud); tri.push([[A, D, E], [-A, D, E], [0, D, R], C.sud]);
-    quad([A, -D, 0], [A, D, 0], [A, D, E], [A, -D, E], C.est); quad([-A, D, 0], [-A, -D, 0], [-A, -D, E], [-A, D, E], C.est); const o = 0.35, dz = o * (R - E) / A;
+    quad([A, -D, 0], [A, D, 0], [A, D, E], [A, -D, E], C.est); quad([-A, D, 0], [-A, -D, 0], [-A, -D, E], [-A, D, E], C.est); const o = 0.35, dz = o * (R - E) / A, nad = esNadal();
     quad([0, -D - o, R], [0, D + o, R], [-A - o, D + o, E - dz], [-A - o, -D - o, E - dz], C.ver); quad([0, -D - o, R], [0, D + o, R], [A + o, D + o, E - dz], [A + o, -D - o, E - dz], C.mag);
     const pos = [], rgb = [], gp = [], gc = [], L = V.norm([0.35, -0.55, 0.75]), ST = [[-5.5, -8.5, 1.6], [8.5, -4.5, 1.6], [-7.5, 7, 1.6]], cast = (O, d) => {
       let t = d[2] < -1e-4 ? -O[2] / d[2] : 1e9, col = C.ter, k = 0.9; for (const [a, b, c, q] of tri) { const e1 = V.sub(b, a), e2 = V.sub(c, a), p = V.cross(d, e2), det = V.dot(e1, p); if (Math.abs(det) < 1e-9) continue; const s = V.sub(O, a), u = V.dot(s, p) / det; if (u < 0 || u > 1) continue; const r = V.cross(s, e1), v = V.dot(d, r) / det; if (v < 0 || u + v > 1) continue; const x = V.dot(e2, r) / det; if (x > 0.01 && x < t) { t = x; col = q; k = 0.62 + 0.38 * Math.abs(V.dot(V.norm(V.cross(e1, e2)), L)); } }
       return [t, col, k];
     };
-    const NA = 720, NE = 170; for (let a = 0; a < NA; a++) for (const O of ST) { const th = a / NA * 2 * Math.PI; for (let e = 0; e < NE; e++) { const el2 = -0.75 + e / NE * 1.35, d = [Math.cos(el2) * Math.cos(th), Math.cos(el2) * Math.sin(th), Math.sin(el2)]; let [t, col, k] = cast(O, d); if (t > 26) continue; t += (Math.random() - 0.5) * 0.02; const p = V.add(O, V.mul(d, t)), r = Math.hypot(p[0], p[1]); if (r > 11) continue; if (col === C.ter) k *= 1 - 0.55 * r / 11; else if (Math.abs(p[1] + D) < 0.05 && Math.abs(p[0]) < 0.5 && p[2] < 2.1) col = C.por; const [q, c] = col === C.ter ? [gp, gc] : [pos, rgb]; q.push(p[0], p[1], p[2]); c.push(col[0] * k, col[1] * k, col[2] * k, 255); } }
+    const NA = 720, NE = 170; for (let a = 0; a < NA; a++) for (const O of ST) { const th = a / NA * 2 * Math.PI; for (let e = 0; e < NE; e++) { const el2 = -0.75 + e / NE * 1.35, d = [Math.cos(el2) * Math.cos(th), Math.cos(el2) * Math.sin(th), Math.sin(el2)]; let [t, col, k] = cast(O, d); if (t > 26) continue; t += (Math.random() - 0.5) * 0.02; const p = V.add(O, V.mul(d, t)), r = Math.hypot(p[0], p[1]); if (r > 11) continue; const ter = col === C.ter; if (ter) k *= 1 - 0.55 * r / 11; else if (Math.abs(p[1] + D) < 0.05 && Math.abs(p[0]) < 0.5 && p[2] < 2.1) col = C.por; if (nad) { if (ter ? neva(p, false) : (col === C.ver || col === C.mag) && neva(p, true, A + o)) { col = NEU; k = ter ? 0.95 - 0.5 * r / 11 : 0.8 + 0.2 * k; } else { const f = Math.abs(p[1] + D) < 0.05 && finestra(p[0], p[2]); if (f) { col = f; k = 1; } } } const [q, c] = ter ? [gp, gc] : [pos, rgb]; q.push(p[0], p[1], p[2]); c.push(col[0] * k, col[1] * k, col[2] * k, 255); } }
     /* eixos, amb el codi de la caseta de vistes: positiu continu, negatiu discontinu, origen a la cantonada davantera esquerra */
     const ap = [], ac = [], O = [-A - 0.03, -D - 0.03, 0.03], tips = []; [[1, 0, 0], [0, 1, 0], [0, 0, 1]].forEach((d, i) => { const len = [2 * A + 2.5, 2 * D + 2.5, R + 1.3][i], c = hex(AXC[i]).map(v => v * 255), put = t => { for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const q = V.add(O, V.mul(d, t)); q[(i + 1) % 3] += a * 0.02; q[(i + 2) % 3] += b * 0.02; ap.push(...q); ac.push(...c, 255); } }; for (let t = 0; t <= len; t += 0.004) put(t); for (let t = 0; t <= 1.6; t += 0.004) if (t % 0.32 < 0.18) put(-t); tips.push(V.add(O, V.mul(d, len + 0.3))); });
-    const s = VP.addScan({ demo: true, reveal: reduced() ? 1 : 0 }), blk = (p, c, tag) => VP.addBlock(s, { n: p.length / 3, pos: new Float32Array(p), rgb: new Uint8Array(c), inten: null, tag }); blk(pos, rgb); blk(gp, gc, tr('terra')); blk(ap, ac);
+    const s = VP.addScan({ demo: true, reveal: reduced() ? 1 : 0 }), blk = (p, c, tag) => VP.addBlock(s, { n: p.length / 3, pos: new Float32Array(p), rgb: new Uint8Array(c), inten: null, tag }); blk(pos, rgb); if (nad) blk(...adorns(A, D, o, E - dz, R, C)); blk(gp, gc, tr('terra')); blk(ap, ac);
     S.demo = { s, tips, min: [-5, -6, 0], max: [5, 6, R] }; demoHome();
     if (s.reveal < 1) { const t0 = performance.now(), go = now => { const k = Math.max(0, Math.min(1, (now - t0) / 2400)); s.reveal = 1 - Math.pow(1 - k, 2); VP.redraw(); if (k < 1) requestAnimationFrame(go); }; requestAnimationFrame(go); }
   }
