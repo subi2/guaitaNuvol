@@ -1,0 +1,1344 @@
+<!DOCTYPE html>
+<!--
+SPDX-License-Identifier: AGPL-3.0-only
+guaitaNuvol v0.7.0 — visor de núvols de punts E57 (ASTM E2807)
+© 2026 SBS BiM Consulting, Jordi Subirós
+Sense biblioteques de tercers. Mòduls: GuaitaE57 (lector), GuaitaVisorPunts (visor WebGL2), GuaitaEncaix (geometria), GuaitaEN (textos en anglès) i interfície.
+El text del codi és en català; la traducció anglesa és a GuaitaEN.
+-->
+<html lang="ca" data-pwa="1"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>guaitaNuvol v0.7.0</title><link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='96' fill='%23111318'/><polygon points='110,250 250,250 250,110 110,170' fill='%23D7F74A'/><polygon points='262,250 402,250 402,170 262,110' fill='%23FF2DCB'/><rect x='110' y='262' width='140' height='140' fill='%2300E5FF'/><rect x='262' y='262' width='140' height='140' fill='%23FFE100'/></svg>">
+<style>
+:root{
+  --ink:#0E1116; --panel:#171B21; --panel-2:#1E232B; --panel-3:#252B34; --line:#2A313B;
+  --txt:#E7EAEE; --mid:#B9C0CA; --dim:#939BA7; --accent:#D6FB41; --accent-ink:#1A2000; --sel:#2A3312; --danger:#FF7A7A; --sh:0 10px 28px rgba(0,0,0,.34);
+  --sans:'IBM Plex Sans','Segoe UI',system-ui,-apple-system,Arial,sans-serif; --mono:'IBM Plex Mono',ui-monospace,'SF Mono',Consolas,monospace;
+  font-size:13px;
+}
+html[data-theme=light]{
+  --ink:#E6EAEF; --panel:#FFFFFF; --panel-2:#F2F4F7; --panel-3:#E3E7EC; --line:#CBD2DA;
+  --txt:#15191E; --mid:#3A424C; --dim:#56606C; --accent:#4F6E00; --accent-ink:#FFFFFF; --sel:#E7F2C4; --danger:#C62828; --sh:0 10px 28px rgba(20,30,45,.2);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+html,body{height:100%;overflow:hidden}
+body{font-family:var(--sans);background:var(--ink);color:var(--txt);user-select:none;-webkit-user-select:none}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:default;opacity:.45}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+#gl:focus-visible{outline:none}
+input[type=text],select{background:var(--panel-2);border:1px solid var(--line);border-radius:6px;padding:2px 6px;font-size:12.5px;height:28px;min-width:0}
+input[type=checkbox]{accent-color:var(--accent);width:15px;height:15px;cursor:pointer}
+input[type=range].sl{accent-color:var(--accent);width:100%;height:24px;cursor:pointer}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+/* ---- llenç a finestra completa ---- */
+#view{position:fixed;inset:0;background:#23272E}
+#view.bg-sky{background:linear-gradient(#7FB0E8,#F2F5F8)} #view.bg-white{background:#fff} #view.bg-grey{background:#23272E} #view.bg-black{background:#0A0C0B}
+#view canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#gl{touch-action:none;cursor:grab} #gl.drag{cursor:grabbing} #gl.t-measure,#gl.t-center{cursor:crosshair}
+#over{pointer-events:none}
+.fl{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:var(--sh);z-index:10}
+
+/* ---- barres superiors ---- */
+#barL,#barR{top:10px;height:42px;display:flex;align-items:center;padding:0 6px;z-index:40}
+#barL{left:10px} #barR{right:10px;gap:4px}
+.brand{display:flex;align-items:center;gap:8px;padding:0 4px;font-family:var(--mono);font-weight:600;letter-spacing:.03em;white-space:nowrap}
+.brand svg{width:26px;height:26px;display:block;flex:none} .brand b{color:var(--accent);font-weight:600}
+.ver{background:none;border:0;border-radius:5px;color:var(--dim);font-family:var(--mono);font-size:11px;padding:4px 6px;margin-right:4px}
+.ver:hover{color:var(--accent)}
+.menu{position:relative}
+.mbi,.hbi{width:34px;height:32px;display:grid;place-items:center;background:transparent;border:0;border-radius:7px}
+.mbi:hover,.hbi:hover,.menu.open>.mbi{background:var(--panel-3)}
+.ic{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;display:block}
+.drop,.sub{display:none;position:absolute;min-width:236px;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:4px;box-shadow:var(--sh);z-index:200}
+.menu.open>.drop{display:block;top:39px;left:0}
+.sub{left:calc(100% + 1px);top:-5px;min-width:190px;max-width:380px} .sub .lb{overflow:hidden;text-overflow:ellipsis}
+.mw{position:relative} .mw:hover>.sub,.mw.open>.sub{display:block}
+.mi{display:flex;align-items:center;gap:8px;width:100%;height:29px;padding:0 9px;background:transparent;border:0;border-radius:6px;text-align:left;white-space:nowrap}
+.mi:hover:not(:disabled),.mi:focus-visible{background:var(--panel-3)}
+.mi .ck{width:12px;color:var(--accent);flex:none} .mi .lb{flex:1} .mi .sc{font-family:var(--mono);font-size:11px;color:var(--dim)}
+.msep{height:1px;background:var(--line);margin:4px 2px}
+.mt{padding:5px 9px 3px;font-weight:600;font-size:12px;color:var(--dim)}
+.btn{height:30px;padding:0 12px;background:var(--panel-2);border:1px solid var(--line);border-radius:7px;font-size:12.5px;white-space:nowrap}
+.btn:hover:not(:disabled){background:var(--panel-3)}
+.btn.acc{background:#D6FB41;border-color:#D6FB41;color:#1A2000;font-weight:600} .btn.acc:hover{background:#E2FF66}
+html[data-theme=light] .btn.acc{border-color:#A8C61E}
+
+/* ---- tira d'eines ---- */
+#rail{left:10px;top:62px;width:68px;display:flex;flex-direction:column;gap:3px;padding:6px 5px;border-radius:12px;max-height:calc(100vh - 124px);overflow-y:auto;scrollbar-width:none}
+.rb{display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 2px 6px;border:1px solid transparent;border-radius:8px;background:transparent;font-size:11px;line-height:1.15;flex:none}
+.rb:hover{background:var(--panel-3)} .rb.on{background:var(--sel);border-color:var(--accent)}
+.rb .ic{width:22px;height:22px;stroke:var(--accent)}
+.rs{height:1px;background:var(--line);margin:3px 6px;flex:none}
+
+/* ---- perfil d'alçades ---- */
+#prof{left:86px;top:62px;bottom:62px;width:158px;display:flex;flex-direction:column;border-radius:12px}
+.wh{display:flex;align-items:center;gap:6px;height:34px;padding:0 6px 0 12px;font-weight:600;flex:none}
+.wh .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#prof.fold{bottom:auto!important;height:auto!important;width:auto;min-width:158px} #prof.fold>:not(.wh){display:none} #prof .fd{transition:transform .15s} #prof.fold .fd{transform:rotate(-90deg)} #prof .wh{gap:4px} .sv{font-size:12px;font-weight:500;color:var(--accent);margin:0 6px 0 4px;white-space:nowrap}
+.sr.dm{margin-top:4px;border-top:1px solid var(--line);border-radius:0 0 7px 7px;padding-top:9px} .sr.dm:first-child{margin-top:0;border-top:0;padding-top:5px;border-radius:7px} .ax3 svg{width:16px;height:16px;display:block;fill:none;stroke-width:1.8;stroke-linecap:round}
+#profC{flex:1;min-height:0;width:100%;display:block;cursor:pointer;touch-action:none}
+.pf{padding:8px 10px 10px;border-top:1px solid var(--line);display:grid;grid-template-columns:1fr 62px;gap:6px 8px;align-items:center;font-size:12px;flex:none}
+.pf label{color:var(--mid);white-space:nowrap} .pf input{text-align:right;font-family:var(--mono);font-size:12px;padding:0 6px;width:100%}
+.pf .btn{grid-column:1/3;padding:0 6px;height:28px}
+.tg{display:flex;align-items:center;gap:7px;border:0;background:none;color:var(--dim);font-size:12px;padding:4px;border-radius:6px} .tg i{width:30px;height:17px;border-radius:9px;background:var(--line);position:relative;display:block;flex:none}
+.tg i:after{content:"";position:absolute;left:2px;top:2px;width:13px;height:13px;border-radius:50%;background:var(--dim);transition:left .15s} .tg.on{color:var(--txt)} .tg.on i{background:var(--accent)} .tg.on i:after{left:15px;background:var(--panel)}
+
+/* ---- finestres flotants ---- */
+.win{width:300px;display:flex;flex-direction:column;max-height:calc(100vh - 124px);z-index:12}
+.win .wh{cursor:grab;touch-action:none} .win.drag .wh{cursor:grabbing}
+.xb{width:26px;height:26px;display:grid;place-items:center;border:0;background:none;border-radius:6px;color:var(--dim);flex:none} .xb:hover{background:var(--panel-3);color:var(--txt)} .xb .ic{width:15px;height:15px}
+.win.fold>:not(.wh){display:none} .win .fd{transition:transform .15s} .win.fold .fd{transform:rotate(-90deg)}
+#wScans{right:10px;top:62px}
+.wb{overflow-y:auto;scrollbar-width:thin;padding:0 6px 6px}
+.sr{display:grid;grid-template-columns:18px 16px 1fr 26px 26px;align-items:center;gap:2px 8px;padding:5px 4px 5px 6px;border-radius:7px;position:relative}
+.sr:hover{background:var(--panel-2)}
+.sr .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .sr.off .nm{color:var(--dim)}
+.sr .sw{width:16px;height:16px;border:1px solid rgba(127,127,127,.5);border-radius:4px;padding:0;overflow:hidden;cursor:pointer;background:none} .sw::-webkit-color-swatch-wrapper{padding:0}.sw::-webkit-color-swatch{border:0}.sw::-moz-color-swatch{border:0}
+.hv{font-size:15px;font-weight:600;color:var(--mid)} .sr .xb.hv{margin-right:-6px}
+.sr .in{grid-column:3/6;font-size:11.5px;color:var(--dim)} .sr.err .in{color:var(--danger);grid-column:3/6}
+.sr .pg{grid-column:3/6;height:3px;border-radius:2px;background:var(--line);overflow:hidden} .sr .pg i{display:block;height:100%;background:var(--accent);width:0}
+.ap{border-top:1px solid var(--line);padding:10px 12px 12px;display:grid;gap:9px;flex:none}
+.sg{display:grid;grid-template-columns:repeat(4,1fr);gap:4px} .sg button{height:30px;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);font-size:12px;padding:0} .sg button:hover{border-color:var(--accent)} .sg button.on{background:var(--sel);border-color:var(--accent);color:var(--accent)}
+.rw{display:grid;grid-template-columns:84px 1fr 44px;align-items:center;gap:8px} .rw>span:first-child{color:var(--mid)} .rw .num{text-align:right;font-size:12px}
+.rw.b{grid-template-columns:auto 1fr auto} .rw.b>span{white-space:nowrap}
+.note{font-size:12px;line-height:1.4;color:var(--dim)}
+
+/* ---- caseta de vistes i panell de navegació (de guaitaBIMup Espai) ---- */
+#cubeBox{position:fixed;top:62px;right:calc(var(--trayR,10px) + 6px);display:flex;flex-direction:column;align-items:flex-end;gap:6px;z-index:9;pointer-events:none} #cubeBox>*{pointer-events:auto}
+#cubeWrap{position:relative;width:120px;height:120px} #vcube{width:120px;height:120px;display:block;cursor:grab;touch-action:none}
+.vca{position:absolute;width:20px;height:20px;padding:0;display:grid;place-items:center;background:transparent;border:0;border-radius:4px;opacity:.6} .vca:hover{opacity:1;background:rgba(127,127,127,.2)} .vca svg{width:10px;height:10px;fill:#8D96A3}
+#navBtn{display:flex;align-items:center;gap:6px;height:28px;padding:0 9px;background:var(--panel);border:1px solid var(--line);border-radius:7px;font-size:12px;box-shadow:var(--sh)} #navBtn:hover{border-color:var(--accent)} #navBtn svg:first-child{width:18px;height:18px;display:block}
+#navPanel{width:296px;max-height:calc(100vh - 290px);overflow-y:auto;scrollbar-width:thin;padding:12px 14px 14px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:var(--sh)}
+#navPanel button{padding:0}
+.nv-sec{display:flex;align-items:center;gap:8px;margin:14px 0 7px;font-size:12px;color:var(--dim)}.nv-sec:first-child{margin-top:0}.nv-sec:after{content:"";flex:1;height:1px;background:var(--line)}
+.nv-cross{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.nv-c{position:relative;height:42px;border-radius:6px;border:1px solid var(--line);background:var(--panel-2);font-family:var(--mono);font-size:13px;font-weight:600;display:grid;place-items:center}
+.nv-c:hover,.nv-o:hover{border-color:var(--accent)} .nv-c.on,.nv-o.on{border-color:var(--accent);background:var(--sel);color:var(--accent)} .nv-c.ut{background:transparent;color:var(--dim)}
+.nv-c svg:not(.tri){width:19px;height:19px}.nv-c .tri{position:absolute;width:7px;height:7px;fill:currentColor;opacity:.55}
+.nv-row2{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}.nv-row4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.nv-o{border-radius:6px;border:1px solid var(--line);background:var(--panel-2);font-size:12.5px;display:flex;align-items:center;justify-content:center;gap:8px}
+.nv-o.h{height:38px}.nv-o.v{flex-direction:column;gap:4px;height:54px;font-size:11.5px}.nv-o svg{width:22px;height:22px;flex:none}
+.nv-bg{height:28px;border-radius:6px;border:1px solid #7A8490}.nv-bg.on{outline:2px solid var(--accent);outline-offset:2px}
+
+/* ---- caixa de secció ---- */
+#wSec{left:254px;top:62px;width:340px}
+.sb{padding:2px 14px 14px;overflow-y:auto} #wSec.dis .sb-top,#wSec.dis .sb-ctl{opacity:.5}
+.sb-top{display:flex;gap:12px}.sb-zc{position:relative;width:62px;flex:none}
+.sb-zr{font-family:var(--mono);font-size:11.5px;color:var(--accent);text-align:center;height:16px;line-height:16px;white-space:nowrap}
+.sb-zt{position:relative;height:176px;margin:4px 0}.sb-vzi{position:absolute;left:50%;top:50%;width:176px;height:28px;transform:translate(-50%,-50%) rotate(-90deg)}
+.sb-pv{flex:1;margin-top:20px}.sb-pv canvas{width:100%;height:176px;display:block;border-radius:6px;background:#12161B;border:1px solid var(--line)}
+.sb-ctl{margin-top:12px}.sb-rw{display:grid;grid-template-columns:50px 1fr 112px;align-items:center;gap:8px;height:30px}
+.sb-rw .lb{font-size:12px;color:var(--mid);display:flex;align-items:center;gap:6px}.sb-rw .lb i{width:7px;height:7px;border-radius:50%}.sb-rw .vl{font-family:var(--mono);font-size:11.5px;color:var(--accent);text-align:right;white-space:nowrap}
+.dr{position:relative;height:28px}.dr .tr{position:absolute;left:8px;right:8px;top:50%;height:4px;margin-top:-2px;background:var(--line);border-radius:2px}.dr .fi{position:absolute;top:50%;height:4px;margin-top:-2px;background:var(--accent);border-radius:2px}
+.dr input{position:absolute;left:0;top:0;width:100%;height:28px;margin:0;background:none;pointer-events:none;-webkit-appearance:none;appearance:none;outline:none}
+.dr input::-webkit-slider-runnable-track{background:transparent;height:28px}.dr input::-moz-range-track{background:transparent;height:28px}
+.dr input::-webkit-slider-thumb{pointer-events:auto;-webkit-appearance:none;width:16px;height:16px;margin-top:6px;border-radius:50%;background:var(--accent);border:3px solid var(--panel);box-shadow:0 0 0 1px var(--accent);cursor:grab}
+.dr input::-moz-range-thumb{pointer-events:auto;width:10px;height:10px;border-radius:50%;background:var(--accent);border:3px solid var(--panel);box-shadow:0 0 0 1px var(--accent);cursor:grab}
+.dr input:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px var(--txt)}
+
+/* ---- alineació i federació ---- */
+#wAli{left:254px;top:62px;width:320px} .ab{padding:2px 12px 12px;overflow-y:auto;scrollbar-width:thin;display:grid;gap:10px} #alRoles{display:grid;gap:4px;max-height:168px;overflow-y:auto;scrollbar-width:thin} .ar{display:grid;grid-template-columns:1fr 168px;align-items:center;gap:8px} .ar .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .sg.r3{grid-template-columns:repeat(3,1fr)} .ar .sg button{height:25px;font-size:11.5px}
+.sg button:disabled{opacity:.35} #alMsg{font-weight:600;line-height:1.35} #alPairs{display:grid} .ap2{display:grid;grid-template-columns:20px 1fr 26px;align-items:center;gap:8px;font-size:12.5px} .ap2 i{width:20px;height:20px;border-radius:50%;background:#C0128F;color:#fff;display:grid;place-items:center;font:700 11px sans-serif}
+.abt{display:flex;gap:6px;flex-wrap:wrap} .abt .btn{flex:1 1 auto} #alRes{color:var(--txt)} .ab summary{cursor:pointer;color:var(--mid);padding:2px 0} .ah{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:6px 8px;align-items:center;margin:8px 0;font-size:12px} .ah input{width:100%;text-align:right;font-family:var(--mono);font-size:12px} #gl.t-align{cursor:crosshair}
+.lost{border-top:1px solid var(--line);padding:10px 12px;display:grid;gap:8px;flex:none} .lost p{color:var(--danger)} .lost div{display:flex;gap:6px;flex-wrap:wrap}
+
+/* ---- estat, benvinguda, avisos ---- */
+#stat{left:10px;bottom:10px;height:42px;max-width:calc(100vw - 20px);display:flex;align-items:center;gap:12px;padding:0 14px 0 8px;font-size:12.5px;z-index:14}
+#stTool{background:var(--sel);color:var(--accent);border-radius:6px;padding:5px 10px;font-weight:600;white-space:nowrap}
+#stHint{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mid);min-width:0} #stPts{color:var(--dim);white-space:nowrap}
+#sbs{position:fixed;right:14px;bottom:14px;font-size:11.5px;background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:5px 10px;color:var(--dim);z-index:9;white-space:nowrap} #sbs:hover{color:var(--accent)}
+#hero{left:50%;bottom:78px;transform:translateX(-50%);width:min(440px,calc(100vw - 32px));padding:20px 22px 22px;border-radius:14px}
+#hero h1{font-size:21px;font-weight:600;line-height:1.2;letter-spacing:-.01em} #hero p{margin:7px 0 16px;font-size:14px;line-height:1.5;color:var(--mid)} #hero .btn{height:38px;padding:0 18px;font-size:14px;border-radius:9px}
+#recBox{display:none;min-width:0} #hero.rec{width:min(760px,calc(100vw - 32px));display:grid;grid-template-columns:1fr 1fr;gap:26px} #hero.rec #recBox{display:flex;flex-direction:column;border-left:1px solid var(--line);padding-left:18px}
+.rh{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:3px 8px 6px} .rh h2{font-size:14px;font-weight:600} #recX{border:0;background:none;color:var(--dim);font-size:12px;padding:2px 4px;border-radius:4px} #recX:hover{color:var(--txt);text-decoration:underline}
+#recList{overflow-y:auto;scrollbar-width:thin;max-height:158px;display:flex;flex-direction:column} .rc{display:grid;gap:1px;text-align:left;border:0;background:none;border-radius:7px;padding:5px 8px;flex:none;min-width:0} .rc:hover{background:var(--panel-3)} .rc .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .rc .in{font-size:11.5px;color:var(--dim)}
+#drop{position:fixed;inset:10px;border:3px solid var(--accent);border-radius:14px;background:rgba(14,17,22,.62);color:#fff;display:grid;place-items:center;font-size:21px;font-weight:600;z-index:90;pointer-events:none}
+#toast{left:50%;bottom:66px;transform:translateX(-50%);padding:9px 16px;font-size:13px;max-width:min(560px,calc(100vw - 40px));z-index:95;border-color:var(--accent)}
+#dlg{border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--txt);padding:22px 24px;width:min(560px,calc(100vw - 32px));max-height:86vh;margin:auto;box-shadow:var(--sh);user-select:text;-webkit-user-select:text} #dlg::backdrop{background:rgba(0,0,0,.5)}
+#dlg h2{font-size:18px;margin-bottom:10px} #dlg p{line-height:1.55;margin-bottom:10px} #dlg table{width:100%;border-collapse:collapse;margin-bottom:14px} #dlg td{padding:6px 4px;border-bottom:1px solid var(--line)} #dlg td:first-child{white-space:nowrap;padding-right:16px;font-family:var(--mono);font-size:12px} #dlg a{color:var(--accent)}
+#ctx{min-width:210px;padding:4px;z-index:80}
+
+@media (max-width:900px){#sbs{display:none}#wSec,#wAli{left:86px}}
+@media (max-width:700px){
+  .brand span,.ver{display:none} .mbi{width:31px} #barR .hbi.opt{display:none} #shotBtn{display:none} #hero{bottom:112px} #hero.rec{grid-template-columns:1fr;gap:12px;padding:16px 18px} #hero.rec p{display:none} #hero.rec h1{margin-bottom:12px} #hero.rec #recBox{border-left:0;border-top:1px solid var(--line);padding:10px 0 0} #recList{max-height:112px} .rh{padding:0 0 4px} .rc{padding:5px 0} .sub{max-width:none}
+  #wScans{top:auto;bottom:60px;right:10px;width:calc(100vw - 98px);max-height:44vh} #wScans.drag{bottom:auto}
+  #prof{bottom:auto;height:min(330px,calc(100vh - 340px))} #wSec{left:10px;width:calc(100vw - 20px);z-index:20} #stPts{display:none} #wAli{left:10px;width:calc(100vw - 20px);top:auto;bottom:60px;max-height:46vh;z-index:20} #wAli.drag{bottom:auto} #cubeBox{--trayR:4px!important}
+  .drop{max-height:70vh} .sub{position:static;box-shadow:none;border:0;padding-left:18px}
+  #navPanel{width:min(296px,calc(100vw - 24px))}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<div id="view" class="bg-grey"><canvas id="gl" tabindex="0" aria-label="Visor 3D del núvol de punts"></canvas><canvas id="over" aria-hidden="true"></canvas></div>
+
+<header class="fl" id="barL">
+  <div class="brand"><svg aria-hidden="true" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#111318"/><polygon points="110,250 250,250 250,110 110,170" fill="#D7F74A"/><polygon points="262,250 402,250 402,170 262,110" fill="#FF2DCB"/><rect x="110" y="262" width="140" height="140" fill="#00E5FF"/><rect x="262" y="262" width="140" height="140" fill="#FFE100"/></svg><span>GUAITA<b>Nuvol</b></span></div>
+  <button class="ver" id="verTag" title="Quant a guaitaNuvol">v0.7.0</button>
+  <nav id="menubar" aria-label="Menús" style="display:flex"></nav>
+</header>
+<div class="fl" id="barR">
+  <button class="btn lang" id="langBtn"></button>
+  <button class="hbi opt" id="themeBtn"></button>
+  <button class="btn" id="shotBtn" title="Desa la vista com a imatge PNG">Captura</button>
+  <button class="btn acc" id="openBtn">Obre .e57</button>
+</div>
+
+<nav class="fl" id="rail" aria-label="Eines"></nav>
+
+<section class="fl" id="prof" aria-label="Perfil d'alçades" hidden>
+  <div class="wh"><span>Llesca</span><span class="num sv" id="slV"></span><span style="flex:1"></span><button class="tg" id="slOn" role="switch" aria-checked="false" aria-label="Activa la llesca"><i></i></button><button class="xb" id="slFold" aria-label="Plega o desplega el perfil"><svg class="ic fd" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button></div>
+  <canvas id="profC" tabindex="0" role="slider" aria-label="Alçada de la llesca" aria-orientation="vertical"></canvas>
+  <div class="pf"><label for="slZ">Alçada (m)</label><input type="text" id="slZ" inputmode="decimal"><label for="slT">Gruix (m)</label><input type="text" id="slT" inputmode="decimal"><button class="btn" id="slPlan">Mira-la en planta</button></div>
+</section>
+
+<section class="fl win" id="wScans" aria-label="Escanejos" hidden>
+  <div class="wh"><span class="t" id="scT">Escanejos</span><button class="xb fdb" title="Plega" aria-label="Plega o desplega"><svg class="ic fd" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button><button class="xb clb" title="Tanca" aria-label="Tanca"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="wb" id="scList"></div>
+  <div class="lost" id="lostBox" hidden><p id="lostN"></p><div><button class="btn acc" id="lostDir">Tria la carpeta dels E57</button><button class="btn" id="lostFiles">Tria els fitxers</button></div></div>
+  <div class="ap">
+    <div class="sg" id="colSeg" role="group" aria-label="Color dels punts"></div>
+    <div class="rw"><span>Mida de punt</span><input type="range" class="sl" id="ptSize" min="1" max="8" step="0.5" aria-label="Mida de punt"><span class="num" id="ptSizeV"></span></div>
+    <div class="rw b"><span>Límit de punts</span><select id="budget" aria-label="Límit de punts"></select><button class="btn" id="reread" title="Torna a llegir els fitxers amb el límit actual">Rellegeix</button></div>
+    <p class="note" id="budN"></p>
+  </div>
+</section>
+
+<div id="cubeBox">
+  <div id="cubeWrap"><canvas id="vcube" width="240" height="240" role="img" aria-label="Caseta de vistes"></canvas>
+    <button class="vca" id="vcU" style="left:50px;top:-4px" title="Gira cap amunt" aria-label="Gira cap amunt"><svg viewBox="0 0 10 10"><path d="M5 2l4 6H1z"/></svg></button>
+    <button class="vca" id="vcD" style="left:50px;top:104px" title="Gira cap avall" aria-label="Gira cap avall"><svg viewBox="0 0 10 10"><path d="M5 8L1 2h8z"/></svg></button>
+    <button class="vca" id="vcL" style="left:-4px;top:50px" title="Gira 90° a l'esquerra" aria-label="Gira 90 graus a l'esquerra"><svg viewBox="0 0 10 10"><path d="M2 5l6-4v8z"/></svg></button>
+    <button class="vca" id="vcR" style="left:104px;top:50px" title="Gira 90° a la dreta" aria-label="Gira 90 graus a la dreta"><svg viewBox="0 0 10 10"><path d="M8 5L2 9V1z"/></svg></button>
+  </div>
+  <button id="navBtn" aria-expanded="false" aria-controls="navPanel"><svg aria-hidden="true" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#111318"/><polygon points="110,250 250,250 250,110 110,170" fill="#D7F74A"/><polygon points="262,250 402,250 402,170 262,110" fill="#FF2DCB"/><rect x="110" y="262" width="140" height="140" fill="#00E5FF"/><rect x="262" y="262" width="140" height="140" fill="#FFE100"/></svg><span id="navBtnTxt"></span><svg class="ic" style="width:12px;height:12px" viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></button>
+  <div id="navPanel" hidden></div>
+</div>
+
+<section class="fl win dis" id="wSec" aria-label="Caixa de secció" hidden>
+  <div class="wh"><span class="t">Caixa de secció</span><button class="tg" id="sbOn" role="switch" aria-checked="false"><i></i>Activa</button><button class="xb clb" title="Tanca" aria-label="Tanca"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sb">
+    <div class="sb-top"><div class="sb-zc"><div class="sb-zr" id="sbZ1"></div><div class="sb-zt"><div class="sb-vzi"><div class="dr"><div class="tr"></div><div class="fi" id="fiZ"></div><input type="range" min="0" max="1" step="0.002" data-k="z0" aria-label="Alçada mínima"><input type="range" min="0" max="1" step="0.002" data-k="z1" aria-label="Alçada màxima"></div></div></div><div class="sb-zr" id="sbZ0"></div></div>
+      <div class="sb-pv"><canvas id="sbPlan" width="440" height="352" role="img" aria-label="Planta del núvol amb la caixa de secció"></canvas></div></div>
+    <div class="sb-ctl">
+      <div class="sb-rw"><span class="lb">Gir</span><div class="dr"><div class="tr"></div><div class="fi" id="fiR"></div><input type="range" min="0" max="180" step="0.5" data-k="rot" aria-label="Gir de la caixa"></div><span class="vl" id="sbR"></span></div>
+      <div class="sb-rw"><span class="lb"><i style="background:#DB3B3B"></i>Eix X</span><div class="dr"><div class="tr"></div><div class="fi" id="fiX"></div><input type="range" min="0" max="1" step="0.002" data-k="x0" aria-label="X mínima"><input type="range" min="0" max="1" step="0.002" data-k="x1" aria-label="X màxima"></div><span class="vl" id="sbX"></span></div>
+      <div class="sb-rw"><span class="lb"><i style="background:#3AA23A"></i>Eix Y</span><div class="dr"><div class="tr"></div><div class="fi" id="fiY"></div><input type="range" min="0" max="1" step="0.002" data-k="y0" aria-label="Y mínima"><input type="range" min="0" max="1" step="0.002" data-k="y1" aria-label="Y màxima"></div><span class="vl" id="sbY"></span></div>
+    </div>
+    <button class="btn" id="sbRs" style="margin-top:10px;width:100%">Restableix la caixa</button>
+  </div>
+</section>
+
+<section class="fl win" id="wAli" aria-label="Alineació" hidden>
+  <div class="wh"><span class="t" id="alT">Alinea</span><button class="xb fdb" title="Plega" aria-label="Plega o desplega"><svg class="ic fd" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button><button class="xb clb" title="Tanca" aria-label="Tanca"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="ab">
+    <div id="alRoles"></div>
+    <div class="sg r3" id="alSeg" role="group" aria-label="Què es veu"><button data-v="m">Es mou</button><button data-v="f">Fixos</button><button data-v="a">Tots</button></div>
+    <p id="alMsg"></p>
+    <div id="alPairs"></div>
+    <div class="abt"><button class="btn acc" id="alFit">Encaixa</button><button class="btn" id="alFine" title="Ajust automàtic, superfície contra superfície">Afina</button><button class="btn" id="alUndo">Desfés</button></div>
+    <p class="note" id="alRes" role="status" hidden></p>
+    <details><summary>Retoc a mà</summary><div class="ah"><label for="alX">X (m)</label><input type="text" id="alX" inputmode="decimal"><label for="alY">Y (m)</label><input type="text" id="alY" inputmode="decimal"><label for="alZ">Z (m)</label><input type="text" id="alZ" inputmode="decimal"><label for="alA">Gir (°)</label><input type="text" id="alA" inputmode="decimal"></div><p class="note">Respecte de la posició del fitxer. Fletxes: 1 cm o 0,1°; amb Maj, deu vegades més.</p></details>
+    <div class="abt"><button class="btn" id="alOrg">Torna a la posició original</button><button class="btn" id="alEnd">Fet</button></div>
+  </div>
+</section>
+
+<section class="fl" id="hero"><div><h1>Obre un núvol de punts</h1><p>Arrossega fitxers .e57 a la finestra o tria’ls del disc, tants com vulguis alhora. Es llegeixen aquí mateix i no surten del teu ordinador. El que veus al fons és un exemple.</p><button class="btn acc" id="heroBtn">Tria fitxers .e57</button></div><div id="recBox"><div class="rh"><h2>Oberts fa poc</h2><button id="recX">Buida la llista</button></div><div id="recList"></div></div></section>
+
+<footer class="fl" id="stat"><span id="stTool"></span><span id="stHint"></span><span id="stPts" class="num"></span></footer>
+<button id="sbs">© SBS BiM Consulting, Jordi Subirós. AGPL-3.0</button>
+<div id="ctx" class="fl" hidden></div>
+<div id="drop" hidden>Deixa anar els fitxers .e57</div>
+<div id="toast" class="fl" role="status" hidden></div>
+<dialog id="dlg"></dialog>
+<input type="file" id="file" accept=".e57,.json" multiple hidden>
+
+<script id="mod-en">
+/* ============================================================
+   MÒDUL 0 · textos en anglès. El català és el text font del codi; aquí hi ha la traducció, amb {} on va cada valor.
+   ============================================================ */
+const GuaitaEN = {
+  /* marc estàtic */
+  'Visor 3D del núvol de punts': '3D point cloud viewer', 'Quant a guaitaNuvol': 'About guaitaNuvol', 'Menús': 'Menus', 'Desa la vista com a imatge PNG': 'Save the view as a PNG image', 'Captura': 'Snapshot', 'Obre .e57': 'Open .e57', 'Eines': 'Tools',
+  "Perfil d'alçades": 'Height profile', 'Llesca': 'Slice', 'Activa la llesca': 'Turn the slice on', 'Plega o desplega el perfil': 'Collapse or expand the profile', 'Alçada de la llesca': 'Slice height', 'Alçada (m)': 'Height (m)', 'Gruix (m)': 'Depth (m)', 'Mira-la en planta': 'View it in plan',
+  'Escanejos': 'Scans', 'Plega': 'Collapse', 'Desplega': 'Expand', 'Plega o desplega': 'Collapse or expand', 'Tanca': 'Close', 'Tria la carpeta dels E57': 'Choose the E57 folder', 'Tria els fitxers': 'Choose the files', 'Color dels punts': 'Point colour', 'Mida de punt': 'Point size', 'Límit de punts': 'Point limit', 'Rellegeix': 'Reread', 'Torna a llegir els fitxers amb el límit actual': 'Read the files again with the current limit',
+  'Caseta de vistes': 'View house', 'Gira cap amunt': 'Turn up', 'Gira cap avall': 'Turn down', "Gira 90° a l'esquerra": 'Turn 90° left', "Gira 90 graus a l'esquerra": 'Turn 90 degrees left', 'Gira 90° a la dreta': 'Turn 90° right', 'Gira 90 graus a la dreta': 'Turn 90 degrees right',
+  'Caixa de secció': 'Section box', 'Activa': 'On', 'Alçada mínima': 'Lowest height', 'Alçada màxima': 'Highest height', 'Planta del núvol amb la caixa de secció': 'Plan of the cloud with the section box', 'Gir': 'Rotation', 'Gir de la caixa': 'Box rotation', 'Eix X': 'X axis', 'Eix Y': 'Y axis', 'X mínima': 'Lowest X', 'X màxima': 'Highest X', 'Y mínima': 'Lowest Y', 'Y màxima': 'Highest Y', 'Restableix la caixa': 'Reset the box',
+  'Alineació': 'Alignment', 'Alinea': 'Align', 'Què es veu': 'What is shown', 'Es mou': 'Moving', 'Fixos': 'Fixed', 'Tots': 'All', 'Encaixa': 'Fit', 'Afina': 'Refine', 'Ajust automàtic, superfície contra superfície': 'Automatic adjustment, surface against surface', 'Desfés': 'Undo', 'Retoc a mà': 'Adjust by hand', 'Gir (°)': 'Rotation (°)', 'Respecte de la posició del fitxer. Fletxes: 1 cm o 0,1°; amb Maj, deu vegades més.': 'Relative to the position in the file. Arrow keys: 1 cm or 0.1°; with Shift, ten times more.', 'Torna a la posició original': 'Back to the original position', 'Fet': 'Done',
+  'Obre un núvol de punts': 'Open a point cloud', 'Arrossega fitxers .e57 a la finestra o tria’ls del disc, tants com vulguis alhora. Es llegeixen aquí mateix i no surten del teu ordinador. El que veus al fons és un exemple.': 'Drag .e57 files onto the window or choose them from your disk, as many as you like at once. They are read right here and never leave your computer. What you see behind is a sample.', 'Tria fitxers .e57': 'Choose .e57 files', 'Oberts fa poc': 'Opened recently', 'Buida la llista': 'Clear the list', 'Deixa anar els fitxers .e57': 'Drop the .e57 files',
+  /* lectura i recents */
+  '<h1>No es pot obrir el visor</h1><p>': '<h1>The viewer cannot open</h1><p>', ' Prova-ho amb una versió recent de Chrome, Edge, Firefox o Safari.</p>': ' Try a recent version of Chrome, Edge, Firefox or Safari.</p>', 'El lector s’ha aturat: ': 'The reader stopped: ', 'error desconegut': 'unknown error', '. Torna a carregar la pàgina.': '. Reload the page.', ': el fitxer s’acaba abans d’hora; es mostra el que s’ha pogut llegir.': ': the file ends too soon; what could be read is shown.',
+  'Aquest navegador no pot reobrir {} directament. Tria’l a la finestra de fitxers.': 'This browser cannot reopen {} directly. Choose it in the file window.', 'Sense el teu permís no es pot tornar a llegir ': 'Without your permission this file cannot be read again: ', 'No es troba {}. Potser s’ha mogut, ha canviat de nom o el disc no està connectat.': '{} was not found. It may have been moved or renamed, or the disk is not connected.', 'No s’ha pogut reobrir {}. Torna’l a triar amb «Obre».': '{} could not be reopened. Choose it again with “Open”.', 'avui, ': 'today, ', 'ahir, ': 'yesterday, ',
+  'Obre ': 'Open ', 'Aquest visor obre fitxers .e57 i federacions .gnuvol.json.': 'This viewer opens .e57 files and .gnuvol.json federations.', ' ja és obert.': ' is already open.',
+  /* vistes */
+  'Axonomètrica': 'Axonometric', 'Cònica': 'Perspective', 'Cavallera': 'Cavalier', 'Militar': 'Military', 'Cel': 'Sky', 'Blanc': 'White', 'Gris fosc': 'Dark grey', 'Negre': 'Black', 'Color real': 'Colour', 'Intensitat': 'Intensity', 'Alçada': 'Height', 'Escaneig': 'Scan', 'sud-oest': 'south-west', 'sud-est': 'south-east', 'nord-est': 'north-east', 'nord-oest': 'north-west', 'O': 'W', 'SO': 'SW', 'NO': 'NW',
+  'Aquests escanejos no porten intensitat; es mostren amb el seu color.': 'These scans have no intensity; they are shown in their own colour.', 'Aquests escanejos no porten color real.': 'These scans have no true colour.', 'Davant': 'Front', 'Darrere': 'Back', 'Dreta': 'Right', 'Esquerra': 'Left', 'Dalt': 'Top', 'Baix': 'Bottom', 'Axonometria trimètrica': 'Trimetric axonometric', 'Alçat a 45°': 'Elevation at 45°', 'Planta': 'Plan', 'Vista ': 'View: ', 'Arrossega per girar': 'Drag to turn',
+  'Vistes ortogonals': 'Orthogonal views', 'Vista anterior': 'Previous view', 'Alçat nord': 'North elevation', 'Vista inicial': 'Initial view', 'Alçat oest': 'West elevation', 'Alçat est': 'East elevation', 'Ajusta a la finestra': 'Fit to window', 'Alçat sud': 'South elevation', 'Projecció': 'Projection', 'Punt de vista axonomètric': 'Axonometric viewpoint', 'Fons': 'Background', 'No hi ha cap vista anterior.': 'There is no previous view.', 'Des del ': 'From the ',
+  '<button class="nv-o v" data-a="{}" title="Des del {}" aria-label="Axonometria des del {}">{}<span>{}</span></button>': '<button class="nv-o v" data-a="{}" title="From the {}" aria-label="Axonometric from the {}">{}<span>{}</span></button>', '<button class="nv-bg" data-a="bg-{}" title="{}" aria-label="Fons {}" style="background:{}"></button>': '<button class="nv-bg" data-a="bg-{}" title="{}" aria-label="Background: {}" style="background:{}"></button>',
+  'terra': 'floor', ' metres': ' metres', 'Escriu un nombre en metres, per exemple 1,20.': 'Type a number in metres, for example 1.20.',
+  /* eines */
+  'Navega': 'Navigate', 'Arrossega per girar. Botó dret o Maj per desplaçar, roda per acostar, doble clic per centrar.': 'Drag to turn. Right button or Shift to pan, wheel to zoom, double click to centre.', 'Mesura': 'Measure', 'Clica el primer punt.': 'Click the first point.', 'Centra': 'Centre', 'Clica un punt: la vista hi girarà al voltant.': 'Click a point: the view will turn around it.', 'Obre': 'Open', 'Secció': 'Section', 'Ajusta': 'Fit', ' title="Obre fitxers .e57. En pots triar més d’un amb Ctrl o Maj."': ' title="Open .e57 files. Choose more than one with Ctrl or Shift."',
+  'Primer obre un fitxer .e57.': 'Open an .e57 file first.', 'Aquí no hi ha cap punt. Prova-ho més a prop o amb punts més grossos.': 'There is no point here. Try closer in, or with larger points.', 'Centrat a ': 'Centred on ', 'Clica el segon punt. Esc per cancel·lar.': 'Click the second point. Esc to cancel.', 'Distància {} m, en horitzontal {} m, desnivell {} m': 'Distance {} m, horizontal {} m, height difference {} m',
+  /* llista d'escanejos */
+  'Mostra o amaga': 'Show or hide', 'Mostra ': 'Show ', 'Color de l’escaneig': 'Scan colour', 'Color de ': 'Colour of ', 'Més accions': 'More actions', 'Accions de ': 'Actions for ', 'Redueix a la meitat els punts d’aquest escaneig. El fitxer no es toca.': 'Halve the points of this scan. The file is not touched.', 'Redueix a la meitat els punts de ': 'Halve the points of ', 'No trobat': 'Not found', 'No s’ha pogut llegir: ': 'Could not be read: ', '{} de {} punts{}{}': '{} of {} points{}{}', ', reduït a ': ', reduced to ', ', reubicat': ', repositioned',
+  'Mostra la caseta de mostra i els eixos': 'Show the sample house and the axes', 'Caseta de mostra': 'Sample house', 'Ajusta la vista a la caseta': 'Fit the view to the house', 'Amb els eixos X, Y i Z': 'With the X, Y and Z axes', 'Falta 1 fitxer de la federació.': '1 file of the federation is missing.', 'Falten {} fitxers de la federació.': '{} files of the federation are missing.', '1 escaneig': '1 scan', ' escanejos': ' scans',
+  'Llegint en aquesta mateixa pàgina, perquè el navegador bloqueja la lectura en segon pla. Pot anar a batzegades.': 'Reading on this same page, because the browser blocks background reading. It may be jerky.', 'Llegint… ja pots navegar.': 'Reading… you can already navigate.', ' o rellegeix per omplir-lo': ' or reread to fill it', 'Hi ha lloc per a {} de punts més. Obre altres escanejos{}.': 'There is room for {} more points. Open other scans{}.', 'Es mostren tots els punts dels fitxers.': 'All the points in the files are shown.', 'Es mostra una mostra uniforme de cada fitxer.': 'A uniform sample of each file is shown.', ' punts a la vista': ' points in view',
+  'Ajusta la vista a aquest escaneig': 'Fit the view to this scan', 'Mostra només aquest': 'Show only this one', 'Mostra’ls tots': 'Show them all', 'Alinea…': 'Align…', 'Redueix-ne els punts a la meitat': 'Halve its points', 'Recupera els punts': 'Restore its points', 'Localitza el fitxer…': 'Locate the file…', 'Treu de la llista': 'Remove from the list', '<option value="{}">{} milions</option>': '<option value="{}">{} million</option>',
+  /* menús */
+  'Fitxer': 'File', 'Obre fitxers o una federació…': 'Open files or a federation…', 'Encara no n’hi ha cap': 'None yet', 'Desa la federació': 'Save the federation', 'Anomena i desa la federació…': 'Save the federation as…', 'Ctrl+Maj+S': 'Ctrl+Shift+S', 'Desa la vista en PNG': 'Save the view as PNG', 'Desa-la al doble de resolució': 'Save it at double resolution', 'Treu tots els escanejos': 'Remove all scans', 'Vista': 'View', 'Alçats': 'Elevations', 'Nord': 'North', 'Sud': 'South', 'Est': 'East', 'Oest': 'West', 'Axonometria': 'Axonometric', 'Mostra': 'Show', 'Perfil d’alçades': 'Height profile', 'Perfil replegat': 'Collapsed profile', 'Caseta de mostra i eixos': 'Sample house and axes', 'Tema ': 'Theme: ', 'clar': 'light', 'fosc': 'dark',
+  'Núvol': 'Cloud', 'Color': 'Colour', ' milions': ' million', 'Rellegeix amb el límit actual': 'Reread with the current limit', 'Mostra tots els escanejos': 'Show all scans', 'Amaga tots els escanejos': 'Hide all scans', 'Llesca horitzontal': 'Horizontal slice', 'Mira la llesca en planta': 'View the slice in plan', 'Caixa de secció…': 'Section box…', 'Treu tots els talls': 'Remove all cuts', 'Mesura entre dos punts': 'Measure between two points', 'Centra en un punt': 'Centre on a point', 'Alinea un escaneig': 'Align a scan', 'Calen dos escanejos oberts': 'Two open scans are needed', 'Esborra l’última mesura': 'Delete the last measurement', 'Esborra totes les mesures': 'Delete all measurements', 'Ajuda': 'Help', 'Manual d’ús': 'User guide', 'Dreceres i navegació': 'Shortcuts and navigation', 'Núvols de punts E57 i federacions': 'E57 point clouds and federations',
+  /* captura i diàlegs */
+  'No s’ha pogut crear la imatge. Prova-ho sense doblar la resolució.': 'The image could not be created. Try without doubling the resolution.', ' - vista.png': ' - view.png', 'Imatge desada: {} ({} × {} px)': 'Image saved: {} ({} × {} px)', '<button class="btn acc" id="dlgX">Tanca</button>': '<button class="btn acc" id="dlgX">Close</button>', '<h2>Dreceres i navegació</h2><table>': '<h2>Shortcuts and navigation</h2><table>',
+  'Arrossega': 'Drag', 'Gira la vista': 'Turns the view', 'Botó dret o Maj': 'Right button or Shift', 'Desplaça la vista': 'Pans the view', 'Roda': 'Wheel', 'Acosta cap al cursor': 'Zooms towards the cursor', 'Doble clic': 'Double click', 'Centra la vista en un punt': 'Centres the view on a point', 'Obre fitxers; amb Ctrl o Maj en tries més d’un': 'Opens files; with Ctrl or Shift you choose more than one', 'Desa la federació; amb Maj, anomena i desa': 'Saves the federation; with Shift, save as', 'Navega, mesura, centra': 'Navigate, measure, centre', 'Activa o desactiva la llesca': 'Turns the slice on or off', 'Fletxes': 'Arrow keys', 'Sobre el perfil, mouen la llesca 1 cm; amb Maj, 10 cm': 'On the profile, move the slice 1 cm; with Shift, 10 cm', 'Cancel·la la mesura o torna a navegar': 'Cancels the measurement or goes back to navigating', 'Tacte': 'Touch', 'Un dit gira; dos dits desplacen i acosten': 'One finger turns; two fingers pan and zoom',
+  /* federació */
+  'Primer obre algun escaneig.': 'Open a scan first.', 'Sense permís d’escriptura no es pot desar aquí. Fes servir «Anomena i desa».': 'Without write permission it cannot be saved here. Use “Save as”.', 'Federació de guaitaNuvol': 'guaitaNuvol federation', 'Federació desada: {}. Guarda-la al costat dels E57.': 'Federation saved: {}. Keep it next to the E57 files.', 'No s’ha pogut desar: ': 'Could not be saved: ', '. Prova «Anomena i desa».': '. Try “Save as”.', '<div style="display:flex;gap:8px"><button class="btn acc" id="dY">{}</button><button class="btn" id="dN">Cancel·la</button></div>': '<div style="display:flex;gap:8px"><button class="btn acc" id="dY">{}</button><button class="btn" id="dN">Cancel</button></div>',
+  ' no es pot llegir: no és un JSON vàlid.': ' cannot be read: it is not valid JSON.', ' no és una federació de guaitaNuvol.': ' is not a guaitaNuvol federation.', ' és d’una versió més nova de guaitaNuvol. Actualitza l’app per obrir-la.': ' is from a newer version of guaitaNuvol. Update the app to open it.', ' està malmès: hi falten posicions d’escanejos.': ' is damaged: some scan positions are missing.', '<h2>Hi ha canvis sense desar</h2><p>Si obres una altra federació, es perdran les posicions que no has desat.</p>': '<h2>There are unsaved changes</h2><p>If you open another federation, the positions you have not saved will be lost.</p>', 'Obre-la igualment': 'Open it anyway', ', tot i que es diu igual': ', although it has the same name', '{} no és el fitxer que es va federar{}. No s’ha enllaçat.': '{} is not the file that was federated{}. It was not linked.', 'Buscant els E57 a ': 'Looking for the E57 files in ', 'En aquesta carpeta no hi ha cap dels fitxers que falten.': 'None of the missing files are in this folder.',
+  /* alineació */
+  'Espera que s’acabin de llegir els fitxers.': 'Wait until the files have been read.', 'Per alinear calen dos escanejos oberts.': 'Aligning needs two open scans.', 'Per marcar punts, tria «Es mou» o «Fixos».': 'To mark points, choose “Moving” or “Fixed”.', 'No hi ha res per desfer.': 'There is nothing to undo.', 'Els punts són massa junts en planta per calcular el gir. Marca’n un de més lluny.': 'The points are too close together in plan to work out the rotation. Mark one further away.', 'Encaixat amb {} parelles. Error mitjà: {} cm.': 'Fitted with {} pairs. Mean error: {} cm.', ' És alt: comprova que cada parella marqui el mateix punt.': ' It is high: check that each pair marks the same point.', ' Amb una tercera parella el resultat és més segur.': ' A third pair makes the result safer.',
+  'No hi ha prou superfícies planes per afinar.': 'There are not enough flat surfaces to refine.', 'Els núvols comparteixen massa poca superfície per afinar.': 'The clouds share too little surface to refine.', 'L’ajust s’allunyaria massa de la posició actual. Marca punts i encaixa abans d’afinar.': 'The adjustment would move too far from the current position. Mark points and fit before refining.', 'La zona comuna no fixa una posició única: l’ajust podria quedar en un lloc fals.': 'The shared area does not settle a single position: the adjustment could end up in a false place.', 'L’ajust no millora la posició actual.': 'The adjustment does not improve the current position.', 'Afinant…': 'Refining…', 'Afinat: ha corregit {} cm i {}°. Zona comuna: {} %. La meitat de les superfícies comunes coincideixen a menys de {} mm.': 'Refined: corrected {} cm and {}°. Shared area: {}%. Half of the shared surfaces match to within {} mm.', ' La zona comuna és petita: comprova-ho amb la llesca.': ' The shared area is small: check it with the slice.', ' No s’ha mogut res.': ' Nothing was moved.', 'No s’ha pogut afinar: ': 'Could not refine: ',
+  'Alinea ': 'Align ', 'Fix': 'Fixed', 'Fora': 'Out', 'Cal almenys un escaneig fix.': 'At least one fixed scan is needed.', 'Marca el punt {} a l’escaneig que es mou.': 'Mark point {} on the moving scan.', 'Ara marca el mateix punt {} als fixos.': 'Now mark the same point {} on the fixed ones.', 'Primer marca el punt a l’escaneig que es mou.': 'Mark the point on the moving scan first.', 'Comprova l’encaix girant la vista o amb la llesca.': 'Check the fit by turning the view or with the slice.', 'Error ': 'Error ', 'Parella marcada': 'Pair marked', 'Esborra la parella ': 'Delete pair ', 'Escriu un nombre, per exemple 0,25.': 'Type a number, for example 0.25.',
+  /* errors del lector i del visor */
+  'el fitxer està truncat': 'the file is cut short', 'no és un fitxer E57': 'it is not an E57 file', 'no conté cap escaneig': 'it contains no scans', 'no conté cap núvol de punts': 'it contains no point clouds', 'fa servir una compressió que no és l’estàndard bitPack': 'it uses a compression other than the standard bitPack', 'no té coordenades cartesianes ni esfèriques': 'it has neither cartesian nor spherical coordinates', 'el camp {} té més de 53 bits': 'field {} has more than 53 bits', 'la secció de punts no és on diu la capçalera': 'the point section is not where the header says', 'paquet amb {} camps en lloc de {}': 'packet with {} fields instead of {}', 'paquet de dades desconegut ({})': 'unknown data packet ({})', 'no conté cap punt vàlid': 'it contains no valid points', 'Aquest navegador no té WebGL 2, i sense això no es poden dibuixar els punts.': 'This browser has no WebGL 2, and without it the points cannot be drawn.',
+  /* quant a */
+  "<h2>guaitaNuvol {}</h2><p>Visor de núvols de punts E57. Els fitxers es llegeixen al teu ordinador i no s’envien enlloc. De la llista de recents només se’n desa, en aquest navegador, el nom, la mida, la data i l’enllaç al fitxer original.</p><p>Els escanejos es col·loquen amb la posició que porten al fitxer. Si no comparteixen origen, els pots encaixar amb «Alinea» i desar-ne la posició en una federació .gnuvol.json, que no conté punts. Els E57 no es modifiquen mai.</p><p>La caseta de mostra va a mida real (5,2 × 7,2 m) i es posa al costat del núvol visible. La porta mira cap a −Y: és el sud només si el núvol està georeferenciat, per exemple en UTM.</p><p>Les mesures es prenen entre punts del núvol i depenen de la precisió de l’escaneig. No es comprova la suma de control (CRC) dels fitxers.</p><p>© 2026 SBS BiM Consulting, Jordi Subirós. Programari lliure amb llicència <a href=\"https://www.gnu.org/licenses/agpl-3.0.html\" target=\"_blank\" rel=\"noopener\">AGPL-3.0-only</a>, sense cap garantia. No inclou biblioteques de tercers.</p>": "<h2>guaitaNuvol {}</h2><p>E57 point cloud viewer. Files are read on your computer and are not sent anywhere. For the list of recent files, only the name, size, date and link to the original file are kept, in this browser.</p><p>Scans are placed at the position stored in the file. If they do not share an origin, you can fit them with “Align” and save their position in a .gnuvol.json federation, which contains no points. E57 files are never modified.</p><p>The sample house is life size (5.2 × 7.2 m) and stands next to the visible cloud. Its door faces −Y: that is south only if the cloud is georeferenced, for example in UTM.</p><p>Measurements are taken between points of the cloud and depend on the accuracy of the scan. The checksum (CRC) of the files is not verified.</p><p>© 2026 SBS BiM Consulting, Jordi Subirós. Free software under the <a href=\"https://www.gnu.org/licenses/agpl-3.0.html\" target=\"_blank\" rel=\"noopener\">AGPL-3.0-only</a> licence, without any warranty. It includes no third-party libraries.</p>",
+};
+</script>
+<script id="mod-e57">
+/* ============================================================
+   MÒDUL 1 · GuaitaE57 — lector E57 (ASTM E2807) per trossos
+   Sense DOM ni dependències: funciona en un Worker, en una pàgina i a Node.
+   Evoluciona el lector de Guaita Federa (cursor lògic, bits fins a 53, pose),
+   però llegeix el fitxer per finestres i només descodifica els punts triats.
+   ============================================================ */
+const GuaitaE57 = (() => {
+  'use strict';
+  const WIN = 8 * 1024 * 1024; /* finestra de lectura */
+
+  /* ---------- XML mínim (als Workers no hi ha DOMParser) ---------- */
+  const ENT = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
+  const unesc = s => s.replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, e) => e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : ENT[e] ?? m);
+  function parseXML(src) {
+    const root = { tag: '#', at: {}, kids: [], text: '' }, stack = [root];
+    const re = /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<\?[\s\S]*?\?>|<!(?!\[)[^>]*>|<\/([^\s>]+)\s*>|<([^\s\/>]+)((?:"[^"]*"|'[^']*'|[^"'>])*?)(\/?)>|([^<]+)/g;
+    let m;
+    while ((m = re.exec(src))) {
+      const top = stack[stack.length - 1];
+      if (m[1] != null) top.text += m[1];
+      else if (m[2]) { if (stack.length > 1) stack.pop(); }
+      else if (m[3]) {
+        const n = { tag: m[3], at: {}, kids: [], text: '' };
+        m[4].replace(/([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g, (_, k, a, b) => { n.at[k] = unesc(a ?? b); return ''; });
+        top.kids.push(n); if (!m[5]) stack.push(n);
+      } else if (m[6]) top.text += unesc(m[6]);
+    }
+    return root;
+  }
+  const kid = (n, ...path) => { for (const t of path) { if (!n) return null; n = n.kids.find(k => k.tag === t); } return n || null; };
+  const num = (n, d) => { if (!n) return d; const s = n.text.trim(); return s === '' ? 0 : +s; };
+  const str = n => (n ? n.text.trim() : '');
+
+  /* ---------- espai físic (amb CRC per pàgina) ↔ espai lògic ---------- */
+  class Logical {
+    constructor(blob, page) { this.blob = blob; this.page = page; this.use = page - 4; this.base = 0; this.buf = new Uint8Array(0); }
+    toLogical(phys) { return Math.floor(phys / this.page) * this.use + Math.min(phys % this.page, this.use); }
+    /* garanteix len bytes lògics a partir de pos; retorna l'índex dins this.buf */
+    async ensure(pos, len) {
+      if (pos >= this.base && pos + len <= this.base + this.buf.length) return pos - this.base;
+      const p0 = Math.floor(pos / this.use), pages = Math.ceil(Math.max(WIN, len + this.use) / this.page) + 1;
+      const raw = new Uint8Array(await this.blob.slice(p0 * this.page, (p0 + pages) * this.page).arrayBuffer());
+      const n = Math.ceil(raw.length / this.page); let w = 0;
+      for (let i = 0; i < n; i++) { const a = i * this.page, e = Math.min(a + this.use, raw.length); if (a) raw.copyWithin(w, a, e); w += e - a; }
+      this.buf = raw.subarray(0, w); this.base = p0 * this.use;
+      if (pos + len > this.base + w) throw new Error('el fitxer està truncat');
+      return pos - this.base;
+    }
+  }
+  const u16 = (b, i) => b[i] | (b[i + 1] << 8);
+  const u64 = (b, i) => { let v = 0; for (let k = 7; k >= 0; k--) v = v * 256 + b[i + k]; return v; };
+
+  /* ---------- camps del prototip ---------- */
+  function bitsFor(min, max) { const r = max - min; let b = 0; while (b < 64 && r >= 2 ** b) b++; return b; }
+  function makeField(n) {
+    const a = n.at, type = a.type, f = { name: n.tag, type };
+    if (type === 'Float') { f.dbl = a.precision !== 'single'; f.bits = f.dbl ? 64 : 32; f.min = a.minimum != null ? +a.minimum : null; f.max = a.maximum != null ? +a.maximum : null; return f; }
+    f.min = a.minimum != null ? +a.minimum : -(2 ** 63); f.max = a.maximum != null ? +a.maximum : 2 ** 63;
+    f.scale = type === 'ScaledInteger' && a.scale != null ? +a.scale : 1; f.off = type === 'ScaledInteger' && a.offset != null ? +a.offset : 0;
+    f.bits = bitsFor(f.min, f.max); return f;
+  }
+  /* valor cru de `bits` bits que comença al bit `bp` (LSB primer) */
+  function readBits(b, bp, bits) {
+    const i = Math.floor(bp / 8), sh = bp % 8;
+    if (bits <= 24) return ((b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24)) >>> sh) & ((1 << bits) - 1);
+    let v = b[i] >> sh, got = 8 - sh, k = i + 1;
+    while (got < bits) { const t = Math.min(8, bits - got); v += (b[k++] & ((1 << t) - 1)) * 2 ** got; got += t; }
+    return v;
+  }
+  const NEED = ['cartesianX', 'cartesianY', 'cartesianZ', 'sphericalRange', 'sphericalAzimuth', 'sphericalElevation', 'cartesianInvalidState', 'sphericalInvalidState', 'colorRed', 'colorGreen', 'colorBlue', 'intensity'];
+
+  /* ---------- obertura: capçalera i llista d'escanejos ---------- */
+  async function open(blob) {
+    const h = new Uint8Array(await blob.slice(0, 48).arrayBuffer());
+    if (h.length < 48 || String.fromCharCode(...h.subarray(0, 8)) !== 'ASTM-E57') throw new Error('no és un fitxer E57');
+    const page = u64(h, 40) || 1024, L = new Logical(blob, page), xlen = u64(h, 32), xpos = L.toLogical(u64(h, 24));
+    const i = await L.ensure(xpos, xlen), root = kid(parseXML(new TextDecoder().decode(L.buf.subarray(i, i + xlen))), 'e57Root');
+    const data = kid(root, 'data3D'); if (!data) throw new Error('no conté cap escaneig');
+    const scans = [];
+    data.kids.forEach((s, ix) => {
+      const pts = kid(s, 'points'), proto = kid(pts, 'prototype'); if (!pts || !proto) return;
+      const fields = proto.kids.map(makeField), has = n => fields.some(f => f.name === n);
+      const q = ['w', 'x', 'y', 'z'].map((k, j) => num(kid(s, 'pose', 'rotation', k), j ? 0 : 1)), t = ['x', 'y', 'z'].map(k => num(kid(s, 'pose', 'translation', k), 0));
+      const lim = (g, a) => { const lo = kid(s, g, a + 'Minimum'), hi = kid(s, g, a + 'Maximum'); if (!lo || !hi) return null; const r = [num(lo, 0), num(hi, 0)]; return r[1] > r[0] ? r : null; };
+      const codecs = kid(pts, 'codecs');
+      scans.push({
+        index: ix, name: str(kid(s, 'name')), description: str(kid(s, 'description')), guid: str(kid(s, 'guid')), sensor: [str(kid(s, 'sensorVendor')), str(kid(s, 'sensorModel'))].filter(Boolean).join(' '),
+        count: +pts.at.recordCount || 0, fileOffset: +pts.at.fileOffset, fields, q, t, page,
+        colorLimits: { colorRed: lim('colorLimits', 'colorRed'), colorGreen: lim('colorLimits', 'colorGreen'), colorBlue: lim('colorLimits', 'colorBlue') },
+        cartesian: has('cartesianX') && has('cartesianY') && has('cartesianZ'), spherical: has('sphericalRange') && has('sphericalAzimuth') && has('sphericalElevation'),
+        hasColor: has('colorRed') && has('colorGreen') && has('colorBlue'), hasIntensity: has('intensity'),
+        otherCodec: !!codecs && codecs.kids.some(c => c.kids.some(k => k.tag !== 'inputs' && k.tag !== 'bitPackCodec')),
+      });
+    });
+    if (!scans.length) throw new Error('no conté cap núvol de punts');
+    return { page, library: str(kid(root, 'e57LibraryVersion')), scans };
+  }
+  function rotation([w, x, y, z]) {
+    const l = Math.hypot(w, x, y, z) || 1; w /= l; x /= l; y /= l; z /= l;
+    return [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), 2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)];
+  }
+
+  /* ---------- lectura d'un escaneig ----------
+     opt.want    punts que es volen (mostreig estratificat: un punt a l'atzar de cada tram)
+     opt.origin  origen local [x,y,z] o null (el decideix el primer punt)
+     opt.onBlock({pos, rgb, inten, n}), opt.onProgress(0..1), opt.stop()
+     Cada bloc surt barrejat: dibuixar-ne els primers k punts ja és una mostra uniforme. */
+  async function read(blob, scan, opt = {}) {
+    if (scan.otherCodec) throw new Error('fa servir una compressió que no és l’estàndard bitPack');
+    if (!scan.cartesian && !scan.spherical) throw new Error('no té coordenades cartesianes ni esfèriques');
+    const BL = opt.block || 524288, rnd = opt.random || Math.random, N = scan.count, want = Math.min(N, opt.want || N);
+    const L = new Logical(blob, scan.page), F = scan.fields.map(f => ({ ...f, need: NEED.includes(f.name), buf: null, dv: null, bit: 0 })), by = n => F.find(f => f.name === n);
+    for (const f of F) if (f.need && f.type !== 'Float' && f.bits > 53) throw new Error('el camp ' + f.name + ' té més de 53 bits');
+    const sec = L.toLogical(scan.fileOffset); let i = await L.ensure(sec, 32);
+    if (L.buf[i] !== 1) throw new Error('la secció de punts no és on diu la capçalera');
+    const end = sec + u64(L.buf, i + 8); let pos = L.toLogical(u64(L.buf, i + 16));
+    const val = (f, k) => {
+      if (f.type === 'Float') { const o = f.bit / 8 + k * f.bits / 8; return f.dbl ? f.dv.getFloat64(o, true) : f.dv.getFloat32(o, true); }
+      return (f.min + (f.bits ? readBits(f.buf, f.bit + k * f.bits, f.bits) : 0)) * f.scale + f.off;
+    };
+    const X = by('cartesianX'), Y = by('cartesianY'), Z = by('cartesianZ'), SR = by('sphericalRange'), SA = by('sphericalAzimuth'), SE = by('sphericalElevation');
+    const cart = scan.cartesian, inv = by(cart ? 'cartesianInvalidState' : 'sphericalInvalidState'), I = by('intensity');
+    const C = scan.hasColor ? ['colorRed', 'colorGreen', 'colorBlue'].map(n => { const f = by(n), l = scan.colorLimits[n] || (f.max > f.min ? [f.min * (f.scale || 1) + (f.off || 0), f.max * (f.scale || 1) + (f.off || 0)] : [0, 255]); return { f, lo: l[0], k: 255 / (l[1] - l[0]) }; }) : null;
+    const R = rotation(scan.q), T = scan.t, ident = R[0] === 1 && R[4] === 1 && R[8] === 1 && !T[0] && !T[1] && !T[2];
+    let O = opt.origin || null, P, G, Q, n = 0, kept = 0;
+    const fresh = () => { P = new Float32Array(BL * 3); G = C ? new Uint8Array(BL * 4) : null; Q = I ? new Float32Array(BL) : null; n = 0; }; fresh();
+    const flush = () => {
+      if (!n) return;
+      for (let a = n - 1; a > 0; a--) {
+        const b = Math.floor(rnd() * (a + 1)); if (a === b) continue;
+        for (let k = 0; k < 3; k++) { const t = P[a * 3 + k]; P[a * 3 + k] = P[b * 3 + k]; P[b * 3 + k] = t; }
+        if (G) for (let k = 0; k < 3; k++) { const t = G[a * 4 + k]; G[a * 4 + k] = G[b * 4 + k]; G[b * 4 + k] = t; }
+        if (Q) { const t = Q[a]; Q[a] = Q[b]; Q[b] = t; }
+      }
+      const full = n === BL; kept += n;
+      opt.onBlock({ n, pos: full ? P : P.slice(0, n * 3), rgb: G && (full ? G : G.slice(0, n * 4)), inten: Q && (full ? Q : Q.slice(0, n)), origin: O }); fresh();
+    };
+    const step = N / want; let rec = 0, k = 0, next = want === N ? 0 : Math.floor(rnd() * step), lastP = 0;
+    while (rec < N && next < N && pos < end) {
+      i = await L.ensure(pos, 4); const type = L.buf[i], plen = u16(L.buf, i + 2) + 1;
+      if (type === 1) {
+        i = await L.ensure(pos, plen); const b = L.buf, ns = u16(b, i + 4); let p = i + 6 + 2 * ns, avail = N - rec;
+        if (ns !== F.length) throw new Error('paquet amb ' + ns + ' camps en lloc de ' + F.length);
+        for (let s = 0; s < ns; s++) {
+          const len = u16(b, i + 6 + 2 * s), f = F[s];
+          if (f.need) {
+            const chunk = b.subarray(p, p + len);
+            if (f.buf && f.bit < f.buf.length * 8) { const c = f.buf.subarray(Math.floor(f.bit / 8)), m = new Uint8Array(c.length + len); m.set(c); m.set(chunk, c.length); f.buf = m; f.bit %= 8; } else { f.buf = chunk; f.bit = 0; }
+            if (f.type === 'Float') f.dv = new DataView(f.buf.buffer, f.buf.byteOffset, f.buf.length);
+            if (f.bits) avail = Math.min(avail, Math.floor((f.buf.length * 8 - f.bit) / f.bits));
+          }
+          p += len;
+        }
+        const lim = rec + avail;
+        while (next < lim) {
+          const j = next - rec; next = want === N ? next + 1 : ++k >= want ? N : Math.max(next + 1, Math.floor((k + rnd()) * step));
+          if (inv && val(inv, j) !== 0) continue;
+          let x, y, z;
+          if (cart) { x = val(X, j); y = val(Y, j); z = val(Z, j); } else { const r = val(SR, j), az = val(SA, j), el = val(SE, j), c = r * Math.cos(el); x = c * Math.cos(az); y = c * Math.sin(az); z = r * Math.sin(el); }
+          if (!(x - x === 0 && y - y === 0 && z - z === 0)) continue;
+          if (!ident) { const a = R[0] * x + R[1] * y + R[2] * z + T[0], bb = R[3] * x + R[4] * y + R[5] * z + T[1]; z = R[6] * x + R[7] * y + R[8] * z + T[2]; x = a; y = bb; }
+          if (!O) O = Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) < 2000 ? [0, 0, 0] : [Math.round(x / 100) * 100, Math.round(y / 100) * 100, Math.abs(z) < 2000 ? 0 : Math.round(z / 100) * 100];
+          P[n * 3] = x - O[0]; P[n * 3 + 1] = y - O[1]; P[n * 3 + 2] = z - O[2];
+          if (C) for (let c = 0; c < 3; c++) { const v = (val(C[c].f, j) - C[c].lo) * C[c].k; G[n * 4 + c] = v < 0 ? 0 : v > 255 ? 255 : v + 0.5; }
+          if (I) Q[n] = val(I, j);
+          if (++n === BL) flush();
+        }
+        for (const f of F) if (f.need) f.bit += avail * f.bits;
+        rec = lim;
+      } else if (type !== 0 && type !== 2) throw new Error('paquet de dades desconegut (' + type + ')');
+      pos += plen;
+      if (opt.stop && opt.stop()) return { kept, stopped: true, origin: O };
+      if (opt.onProgress && rec / N - lastP > 0.01) { lastP = rec / N; opt.onProgress(lastP); }
+    }
+    flush();
+    if (!kept) throw new Error('no conté cap punt vàlid');
+    return { kept, read: rec, origin: O, truncated: next < N && rec < N };
+  }
+
+  /* ---------- cua de lectura quan s'executa dins d'un Worker ---------- */
+  function worker(self) {
+    const stopped = new Set(); let queue = Promise.resolve();
+    self.postMessage({ ev: 'ready' });
+    self.onmessage = ev => {
+      const m = ev.data;
+      if (m.cmd === 'stop') { stopped.add(m.id); return; }
+      if (m.cmd === 'open') { open(m.file).then(meta => self.postMessage({ ev: 'meta', req: m.req, meta }), e => self.postMessage({ ev: 'meta', req: m.req, error: e.message })); return; }
+      if (m.cmd === 'read') queue = queue.then(async () => {
+        const id = m.id; if (stopped.has(id)) return;
+        try {
+          const r = await read(m.file, m.scan, {
+            want: m.want, origin: null, stop: () => stopped.has(id), onProgress: p => self.postMessage({ ev: 'progress', id, p }),
+            onBlock: b => { self.postMessage({ ev: 'block', id, ...b }, [b.pos.buffer, b.rgb && b.rgb.buffer, b.inten && b.inten.buffer].filter(Boolean)); },
+          });
+          if (!r.stopped) self.postMessage({ ev: 'done', id, ...r });
+        } catch (e) { self.postMessage({ ev: 'error', id, error: e.message }); }
+      });
+    };
+  }
+  return { open, read, worker, parseXML, bitsFor, readBits, Logical };
+})();
+if (typeof module !== 'undefined') module.exports = GuaitaE57;
+</script>
+<script id="mod-visor">
+/* ============================================================
+   MÒDUL 2 · GuaitaVisorPunts — visor WebGL2 de núvols de punts
+   Sense dependències i sense interfície: rep blocs de punts, càmera, color,
+   secció i llesca, i dibuixa. Z amunt, metres. Pensat per incrustar-lo a Federa.
+   Càmera i projeccions portades de guaitaBIMup Espai.
+   ============================================================ */
+const GuaitaVisorPunts = (() => {
+  'use strict';
+  const V = {
+    add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], mul: (a, k) => [a[0] * k, a[1] * k, a[2] * k],
+    dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+    len: a => Math.hypot(a[0], a[1], a[2]), norm: a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }, dist: (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]),
+  };
+  /* matrius 4×4 per columnes */
+  const mul4 = (a, b) => { const o = new Float64Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; };
+  const COLMODE = { rgb: 0, inten: 1, alt: 2, scan: 3 };
+  const TMAX = 1e9;
+
+  const VS = pick => `#version 300 es
+precision highp float; precision highp int;
+layout(location=0) in vec3 p; layout(location=1) in vec4 c; layout(location=2) in float q;
+uniform mat4 M; uniform float ps; uniform int mode; uniform vec2 zr, ir, rt, sz; uniform vec3 sc, b0, b1, of; uniform vec2 gz;
+${pick ? 'uniform uint bid; flat out uvec2 id;' : 'out vec3 col;'}
+vec3 ramp(float t){ t=clamp(t,0.,1.)*4.;
+  vec3 a=vec3(.22,.24,.62),b=vec3(.10,.56,.74),d=vec3(.30,.76,.50),e=vec3(.93,.82,.26),f=vec3(.90,.36,.24);
+  return t<1.?mix(a,b,t):t<2.?mix(b,d,t-1.):t<3.?mix(d,e,t-2.):mix(e,f,t-3.); }
+void main(){
+  vec3 w=vec3(p.x*gz.x-p.y*gz.y,p.x*gz.y+p.y*gz.x,p.z)+of; gl_Position=M*vec4(w,1.); gl_PointSize=ps;
+  vec3 s=vec3(w.x*rt.x+w.y*rt.y,-w.x*rt.y+w.y*rt.x,w.z);
+  if(any(lessThan(s,b0))||any(greaterThan(s,b1))||w.z<sz.x||w.z>sz.y){ gl_Position=vec4(2.,2.,2.,1.); gl_PointSize=0.; }
+  ${pick ? 'id=uvec2(bid,uint(gl_VertexID)+1u);' : `float g=(q-ir.x)/max(1e-9,ir.y-ir.x);
+  col= mode==0?c.rgb : mode==1?vec3(.12+.88*pow(clamp(g,0.,1.),.7)) : mode==2?ramp((w.z-zr.x)/max(1e-6,zr.y-zr.x)) : sc;`}
+}`;
+  const FS = `#version 300 es
+precision mediump float; in vec3 col; uniform bool rnd; out vec4 o;
+void main(){ if(rnd){ vec2 d=gl_PointCoord-.5; if(dot(d,d)>.25) discard; } o=vec4(col,1.); }`;
+  const FSP = `#version 300 es
+precision highp float; precision highp int; flat in uvec2 id; out uvec4 o; void main(){ o=uvec4(id,0u,1u); }`;
+
+  function create(canvas, hooks = {}) {
+    const gl = canvas.getContext('webgl2', { alpha: true, antialias: false, premultipliedAlpha: true, powerPreference: 'high-performance' });
+    if (!gl) throw new Error('Aquest navegador no té WebGL 2, i sense això no es poden dibuixar els punts.');
+    const prog = (vs, fs) => {
+      const p = gl.createProgram();
+      for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(h)); gl.attachShader(p, h); }
+      gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+      const u = {}; for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) { const a = gl.getActiveUniform(p, i).name; u[a] = gl.getUniformLocation(p, a); } return { p, u };
+    };
+    const draw = prog(VS(false), FS), pickP = prog(VS(true), FSP);
+    gl.enable(gl.DEPTH_TEST);
+
+    const CAM = { target: [0, 0, 1], theta: -Math.PI / 3, phi: 1.15, dist: 22, proj: 'axo', fov: 35, f: 35, cavA: 45, cavR: 0.5, milK: 1 };
+    const st = { scans: [], mode: 'rgb', size: 2, zr: [0, 1], box: null, slice: null, loading: false, moveBudget: 3e6, inset: [0, 0] /* píxels tapats per panells a esquerra i dreta */ };
+    const shift = () => (st.inset[0] - st.inset[1]) / 2;
+    let M = new Float64Array(16), basis = { r: [1, 0, 0], u: [0, 1, 0], f: [0, 0, 1], eye: [0, 0, 0] }, W = 1, H = 1, dpr = 1, need = true, anim = null, moving = 0, last = 0, wasMoving = false;
+
+    /* ---------- càmera ---------- */
+    const camDir = () => { const s = Math.sin(CAM.phi); return [s * Math.cos(CAM.theta), s * Math.sin(CAM.theta), Math.cos(CAM.phi)]; };
+    const tanH = () => CAM.proj === 'conic' ? 18 / CAM.f * H / Math.max(W, H * 0.8) : Math.tan(CAM.fov * Math.PI / 360);
+    function matrix() {
+      const asp = W / H, t = CAM.target, D = CAM.dist, pole = CAM.phi < 0.02 || CAM.phi > Math.PI - 0.02, flat = [-Math.cos(CAM.theta), -Math.sin(CAM.theta), 0];
+      let f, up = [0, 0, 1], sa = 0, sb = 0; /* f: de l'objectiu cap a l'ull */
+      if (CAM.proj === 'mil') { f = [0, 0, 1]; up = flat; sb = CAM.milK; }
+      else if (CAM.proj === 'cav') { const th = Math.round(CAM.theta / (Math.PI / 2)) * Math.PI / 2; f = [Math.cos(th), Math.sin(th), 0]; const al = CAM.cavA * Math.PI / 180; sa = -CAM.cavR * Math.cos(al); sb = -CAM.cavR * Math.sin(al); }
+      else { f = camDir(); if (pole) up = flat; }
+      const r = V.norm(V.cross(up, f)), u = V.cross(f, r), eye = V.add(t, V.mul(f, D)); basis = { r, u, f, eye };
+      const view = [r[0], u[0], f[0], 0, r[1], u[1], f[1], 0, r[2], u[2], f[2], 0, -V.dot(r, eye), -V.dot(u, eye), -V.dot(f, eye), 1];
+      const h = tanH(); let P;
+      if (CAM.proj === 'conic') { const n = Math.max(0.03, D / 200), fa = D * 30 + 1500; P = [1 / (h * asp), 0, 0, 0, 0, 1 / h, 0, 0, 0, 0, -(fa + n) / (fa - n), -1, 0, 0, -2 * fa * n / (fa - n), 0]; }
+      else { const hh = D * h, n = -D - 2000, fa = D + 4000; P = [1 / (hh * asp), 0, 0, 0, 0, 1 / hh, 0, 0, 0, 0, -2 / (fa - n), 0, 0, 0, -(fa + n) / (fa - n), 1]; if (sa || sb) P = mul4(P, [1, 0, 0, 0, 0, 1, 0, 0, sa, sb, 1, 0, sa * D, sb * D, 0, 1]); }
+      M = mul4(P, view); const sx = 2 * shift() / W; if (sx) for (let c = 0; c < 4; c++) M[c * 4] += sx * M[c * 4 + 3];
+    }
+    const project = p => { const w = M[3] * p[0] + M[7] * p[1] + M[11] * p[2] + M[15], x = M[0] * p[0] + M[4] * p[1] + M[8] * p[2] + M[12], y = M[1] * p[0] + M[5] * p[1] + M[9] * p[2] + M[13]; return [(x / w + 1) / 2 * W, (1 - y / w) / 2 * H, w]; };
+    const clip = p => [0, 1, 3].map(r => M[r] * p[0] + M[4 + r] * p[1] + M[8 + r] * p[2] + M[12 + r]);
+    /* segment 3D → píxels, retallat davant de l'ull */
+    function segment(a, b) { let A = clip(a), B = clip(b); const e = 0.02; if (A[2] < e && B[2] < e) return null; const cut = (q, s) => { const t = (e - q[2]) / (s[2] - q[2]); return q.map((v, i) => v + (s[i] - v) * t); }; if (A[2] < e) A = cut(A, B); else if (B[2] < e) B = cut(B, A); const s = q => [(q[0] / q[2] + 1) / 2 * W, (1 - q[1] / q[2]) / 2 * H]; return [s(A), s(B)]; }
+    const pxSize = () => 2 * CAM.dist * tanH() / H; /* metres per píxel al pla de l'objectiu */
+    const touch = () => { matrix(); need = true; if (hooks.onCamera) hooks.onCamera(CAM); };
+    const camState = () => ({ target: CAM.target.slice(), theta: CAM.theta, phi: CAM.phi, dist: CAM.dist, proj: CAM.proj });
+    const hist = [];
+    function pushHist() { const s = camState(), l = hist[hist.length - 1]; if (l && JSON.stringify(l) === JSON.stringify(s)) return; hist.push(s); if (hist.length > 40) hist.shift(); }
+    function animate(to, ms = 320, nohist) {
+      if (!nohist) pushHist(); const from = camState(); if (to.proj) CAM.proj = to.proj;
+      let dth = (to.theta ?? from.theta) - from.theta; while (dth > Math.PI) dth -= 2 * Math.PI; while (dth < -Math.PI) dth += 2 * Math.PI;
+      if (hooks.reduced && hooks.reduced()) ms = 0; anim = { from, to, dth, t0: performance.now(), ms }; need = true;
+    }
+    function stepAnim(now) {
+      const a = anim; let k = a.ms <= 0 ? 1 : Math.min(1, Math.max(0, (now - a.t0) / a.ms)); const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      CAM.theta = a.from.theta + a.dth * e; if (a.to.phi != null) CAM.phi = a.from.phi + (a.to.phi - a.from.phi) * e; if (a.to.dist != null) CAM.dist = a.from.dist * Math.pow(a.to.dist / a.from.dist, e);
+      if (a.to.target) CAM.target = a.from.target.map((v, i) => v + (a.to.target[i] - v) * e); if (k >= 1) anim = null; moving = now; touch();
+    }
+    const prevView = () => { const s = hist.pop(); if (!s) return false; animate(s, 260, true); return true; };
+    const clampD = d => Math.max(0.05, Math.min(20000, d));
+    function nav(mode, dx, dy) {
+      anim = null; moving = performance.now();
+      if (mode === 'orbit') { CAM.theta -= dx * 0.008; if (CAM.proj === 'conic' || CAM.proj === 'axo') CAM.phi = Math.max(0.001, Math.min(Math.PI - 0.001, CAM.phi - dy * 0.008)); }
+      else if (mode === 'pan') { const s = pxSize(); CAM.target = V.add(CAM.target, V.add(V.mul(basis.r, -dx * s), V.mul(basis.u, dy * s))); }
+      touch();
+    }
+    /* zoom cap al cursor: el punt del pla de l'objectiu que hi ha a sota no es mou */
+    function zoom(k, mx, my) {
+      anim = null; moving = performance.now(); const d0 = CAM.dist; CAM.dist = clampD(d0 * k); k = CAM.dist / d0;
+      const s = 2 * d0 * tanH() / H, ox = (mx - W / 2 - shift()) * s, oy = (H / 2 - my) * s; CAM.target = V.add(CAM.target, V.add(V.mul(basis.r, ox * (1 - k)), V.mul(basis.u, oy * (1 - k)))); touch();
+    }
+    function fit(b, over = {}) { const c = V.mul(V.add(b.min, b.max), 0.5), r = Math.max(V.dist(b.min, b.max) / 2, 0.3); animate({ target: c, dist: r / Math.sin(Math.atan(Math.min(tanH(), tanH() * Math.max(120, W - st.inset[0] - st.inset[1]) / H))) * 0.92, ...over }); }
+
+    /* ---------- escanejos i blocs ---------- */
+    const mkbuf = (loc, data, size, type, norm) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, type, norm, 0, 0); return b; };
+    function addScan(o = {}) { const s = { visible: true, color: [0.84, 0.98, 0.25], off: [0, 0, 0], rot: 0, blocks: [], n: 0, hasRgb: false, hasInten: false, ir: [0, 1], reveal: 1, ...o }; st.scans.push(s); return s; }
+    function addBlock(s, b) {
+      const vao = gl.createVertexArray(); gl.bindVertexArray(vao); const k = { vao, n: b.n, tag: b.tag || null, pos: mkbuf(0, b.pos, 3, gl.FLOAT, false), rgb: null, inten: null };
+      if (b.rgb) { k.rgb = mkbuf(1, b.rgb, 4, gl.UNSIGNED_BYTE, true); s.hasRgb = true; } if (b.inten) { k.inten = mkbuf(2, b.inten, 1, gl.FLOAT, false); s.hasInten = true; }
+      gl.bindVertexArray(null); s.blocks.push(k); s.n += b.n; need = true;
+    }
+    const freeBlock = k => { for (const n of ['pos', 'rgb', 'inten']) if (k[n]) gl.deleteBuffer(k[n]); gl.deleteVertexArray(k.vao); };
+    function clearScan(s) { s.blocks.forEach(freeBlock); s.blocks = []; s.n = 0; need = true; }
+    function removeScan(s) { clearScan(s); st.scans = st.scans.filter(x => x !== s); need = true; }
+    /* redueix un escaneig a `want` punts i allibera la memòria (els blocs ja vénen barrejats) */
+    function trimScan(s, want) {
+      if (want >= s.n) return; const fr = want / s.n; s.n = 0;
+      s.blocks = s.blocks.map(k => {
+        const n = Math.max(1, Math.round(k.n * fr)), vao = gl.createVertexArray(), o = { vao, n, pos: null, rgb: null, inten: null }; gl.bindVertexArray(vao);
+        for (const [name, loc, size, type, norm, bytes] of [['pos', 0, 3, gl.FLOAT, false, 12], ['rgb', 1, 4, gl.UNSIGNED_BYTE, true, 4], ['inten', 2, 1, gl.FLOAT, false, 4]]) if (k[name]) { o[name] = mkbuf(loc, n * bytes, size, type, norm); gl.bindBuffer(gl.COPY_READ_BUFFER, k[name]); gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.ARRAY_BUFFER, 0, 0, n * bytes); }
+        gl.bindVertexArray(null); freeBlock(k); s.n += n; return o;
+      }); need = true;
+    }
+
+    /* mostra uniforme d'un escaneig, en les coordenades del fitxer menys el seu origen (els blocs ja vénen barrejats) */
+    function readPoints(s, max) {
+      const fr = Math.min(1, max / Math.max(1, s.n)), ns = s.blocks.map(k => Math.floor(k.n * fr)), o = new Float32Array(ns.reduce((a, n) => a + n, 0) * 3); let w = 0;
+      s.blocks.forEach((k, i) => { if (!ns[i]) return; gl.bindBuffer(gl.ARRAY_BUFFER, k.pos); gl.getBufferSubData(gl.ARRAY_BUFFER, 0, o, w, ns[i] * 3); w += ns[i] * 3; }); return o;
+    }
+
+    /* ---------- dibuix ---------- */
+    /* tot es dibuixa relatiu a l'objectiu de la càmera (C), restat en doble precisió: així no hi ha tremolor
+       encara que un escaneig sigui a milers de quilòmetres de l'origen de l'escena */
+    let C = [0, 0, 0];
+    function common(P, scale) {
+      C = CAM.target.slice(); const m = Float32Array.from(M); for (let r = 0; r < 4; r++) m[12 + r] = M[r] * C[0] + M[4 + r] * C[1] + M[8 + r] * C[2] + M[12 + r];
+      gl.useProgram(P.p); gl.uniformMatrix4fv(P.u.M, false, m); gl.uniform1f(P.u.ps, Math.max(1, st.size * scale));
+    }
+    /* posició i talls de cada escaneig; l'exemple (demo) no es talla mai */
+    function place(P, q) {
+      const b = q.demo ? null : st.box, s = q.demo ? null : st.slice, lim = (v, o) => Math.abs(v) >= TMAX ? v : v - o; gl.uniform3fv(P.u.of, V.sub(q.off, C)); gl.uniform2f(P.u.gz, Math.cos(q.rot), Math.sin(q.rot));
+      const c = b ? Math.cos(b.rot) : 1, n = b ? Math.sin(b.rot) : 0, o = [C[0] * c + C[1] * n, -C[0] * n + C[1] * c, C[2]]; gl.uniform2f(P.u.rt, c, n);
+      gl.uniform3fv(P.u.b0, b ? b.min.map((v, k) => lim(v, o[k])) : [-TMAX, -TMAX, -TMAX]); gl.uniform3fv(P.u.b1, b ? b.max.map((v, k) => lim(v, o[k])) : [TMAX, TMAX, TMAX]); gl.uniform2f(P.u.sz, s ? s[0] - C[2] : -TMAX, s ? s[1] - C[2] : TMAX);
+    }
+    const effMode = s => s.demo ? 'rgb' : st.mode === 'rgb' && !s.hasRgb ? (s.hasInten ? 'inten' : 'scan') : st.mode === 'inten' && !s.hasInten ? (s.hasRgb ? 'rgb' : 'scan') : st.mode;
+    function paint(frac, scale) {
+      gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); common(draw, scale);
+      gl.uniform1i(draw.u.rnd, st.size * scale > 3 ? 1 : 0); gl.uniform2f(draw.u.zr, st.zr[0] - C[2], st.zr[1] - C[2]); let n = 0;
+      for (const s of st.scans) { if (!s.visible) continue; place(draw, s); gl.uniform1i(draw.u.mode, COLMODE[effMode(s)]); gl.uniform3fv(draw.u.sc, s.color); gl.uniform2fv(draw.u.ir, s.ir); for (const k of s.blocks) { if (s.hide && s.hide === k.tag) continue; const c = Math.ceil(k.n * (s.demo ? s.reveal : frac)); gl.bindVertexArray(k.vao); gl.drawArrays(gl.POINTS, 0, c); n += c; } }
+      gl.bindVertexArray(null); return n;
+    }
+    const visibleN = () => st.scans.reduce((a, s) => a + (s.visible && !s.demo ? s.n : 0), 0);
+    function resize() { const r = canvas.getBoundingClientRect(); dpr = Math.min(2, window.devicePixelRatio || 1); W = Math.max(1, r.width); H = Math.max(1, r.height); const w = Math.round(W * dpr), h = Math.round(H * dpr); if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; } touch(); }
+    /* en moviment es dibuixa una mostra que s'adapta a l'equip; en parar, tots els punts */
+    function frame(now) {
+      if (anim) stepAnim(now); const act = moving && now - moving < 140, mv = act || st.loading; /* mentre es llegeix, també només una mostra */ if (wasMoving && !mv) need = true;
+      if (need) {
+        need = false; const tot = visibleN(), frac = mv ? Math.min(1, st.moveBudget / Math.max(1, tot)) : 1;
+        if (act && wasMoving && !st.loading && last) { const dt = now - last; if (dt > 34) st.moveBudget = Math.max(3e5, st.moveBudget * 0.85); else if (dt < 20 && frac < 1) st.moveBudget = Math.min(6e7, st.moveBudget * 1.08); }
+        paint(frac, dpr); if (hooks.onDraw) hooks.onDraw(W, H, dpr);
+      }
+      wasMoving = mv; last = now; requestAnimationFrame(frame);
+    }
+
+    /* ---------- tria d'un punt amb la GPU ---------- */
+    const PK = 17; let fbo = null;
+    function pick(mx, my) {
+      if (!fbo) { fbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32UI, PK, PK); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); const d = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, d); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, PK, PK); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d); }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); const h = (PK - 1) / 2; gl.viewport(h - Math.round(mx * dpr), h - Math.round((H - my) * dpr), canvas.width, canvas.height);
+      gl.clearBufferuiv(gl.COLOR, 0, [0, 0, 0, 0]); gl.clearBufferfv(gl.DEPTH, 0, [1]); common(pickP, dpr); const all = [];
+      for (const s of st.scans) if (s.visible) { place(pickP, s); for (const k of s.blocks) { if (s.hide && s.hide === k.tag) continue; all.push([s, k]); gl.uniform1ui(pickP.u.bid, all.length); gl.bindVertexArray(k.vao); gl.drawArrays(gl.POINTS, 0, k.n); } }
+      gl.bindVertexArray(null); const px = new Uint32Array(PK * PK * 4); gl.readPixels(0, 0, PK, PK, gl.RGBA_INTEGER, gl.UNSIGNED_INT, px); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      let best = -1, bd = 1e9; for (let i = 0; i < PK * PK; i++) if (px[i * 4]) { const d = (i % PK - h) ** 2 + (Math.floor(i / PK) - h) ** 2; if (d < bd) { bd = d; best = i; } }
+      if (best < 0) return null; const [scan, k] = all[px[best * 4] - 1], o = new Float32Array(3); gl.bindBuffer(gl.ARRAY_BUFFER, k.pos); gl.getBufferSubData(gl.ARRAY_BUFFER, (px[best * 4 + 1] - 1) * 12, o); const c = Math.cos(scan.rot), s = Math.sin(scan.rot); return { p: V.add([o[0] * c - o[1] * s, o[0] * s + o[1] * c, o[2]], scan.off), scan };
+    }
+    /* imatge a k× la resolució de pantalla; el fons i les anotacions els posa qui la demana */
+    function snapshot(k, cb) { const w = canvas.width, h = canvas.height, m = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE); k = Math.min(k, m / w, m / h); canvas.width = Math.round(w * k); canvas.height = Math.round(h * k); try { paint(1, dpr * k); cb(canvas, dpr * k); } finally { canvas.width = w; canvas.height = h; need = true; } }
+
+    resize(); requestAnimationFrame(frame);
+    return { CAM, st, V, gl, camDir, matrix: touch, project, segment, pxSize, animate, prevView, pushHist, nav, zoom, fit, addScan, addBlock, clearScan, removeScan, trimScan, readPoints, visibleN, pick, snapshot, resize, redraw: () => { need = true; }, effMode, basis: () => basis, size: () => [W, H, dpr] };
+  }
+  return { create, V };
+})();
+</script>
+<script id="mod-encaix">
+/* ============================================================
+   MÒDUL 3 · GuaitaEncaix — geometria per encaixar núvols
+   Funcions pures, sense DOM. La vertical es respecta: un encaix és un gir sobre Z i un desplaçament.
+   ============================================================ */
+const GuaitaEncaix = (() => {
+  'use strict';
+  const rotZ = (a, p) => { const c = Math.cos(a), s = Math.sin(a); return [c * p[0] - s * p[1], s * p[0] + c * p[1], p[2]]; };
+  const apply = (d, p) => { const q = rotZ(d.a, p); return [q[0] + d.t[0], q[1] + d.t[1], q[2] + d.t[2]]; };
+  /* mínims quadrats: porta els punts M sobre els F. Retorna el moviment i l'error de cada parella */
+  function solve(M, F) {
+    const n = M.length, mean = (P, k) => P.reduce((s, p) => s + p[k], 0) / n, cm = [0, 1, 2].map(k => mean(M, k)), cf = [0, 1, 2].map(k => mean(F, k)); let sc = 0, ss = 0, spread = 0;
+    for (let i = 0; i < n; i++) { const x = M[i][0] - cm[0], y = M[i][1] - cm[1], u = F[i][0] - cf[0], v = F[i][1] - cf[1]; sc += x * u + y * v; ss += x * v - y * u; spread = Math.max(spread, Math.hypot(x, y)); }
+    const a = Math.atan2(ss, sc), r = rotZ(a, cm), d = { a, t: [cf[0] - r[0], cf[1] - r[1], cf[2] - r[2]] }, err = M.map((p, i) => { const q = apply(d, p); return Math.hypot(q[0] - F[i][0], q[1] - F[i][1], q[2] - F[i][2]); });
+    return { ...d, err, rms: Math.sqrt(err.reduce((s, e) => s + e * e, 0) / n), spread };
+  }
+  /* ---------- ajust fi: superfície contra superfície ----------
+     Cada núvol es resumeix en petites superfícies (centre i normal per cel·la) i es minimitza la distància punt-pla,
+     de cel·les grans a petites. Només gir sobre Z i desplaçament. */
+  const key = (x, y, z) => ((x + 131072) * 262144 + (y + 131072)) * 32768 + (z + 16384);
+  /* vector propi del valor propi més petit d'una matriu simètrica 3×3 (Jacobi) */
+  function eig3(m) {
+    const a = [[m[0], m[1], m[2]], [m[1], m[3], m[4]], [m[2], m[4], m[5]]], v = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    for (let s = 0; s < 12; s++) { let off = 0; for (const [p, q] of [[0, 1], [0, 2], [1, 2]]) { const x = a[p][q]; off += x * x; if (Math.abs(x) < 1e-18) continue; const th = (a[q][q] - a[p][p]) / (2 * x), t = Math.sign(th || 1) / (Math.abs(th) + Math.sqrt(th * th + 1)), c = 1 / Math.sqrt(t * t + 1), n = t * c; for (let k = 0; k < 3; k++) { const u = a[k][p], w = a[k][q]; a[k][p] = c * u - n * w; a[k][q] = n * u + c * w; } for (let k = 0; k < 3; k++) { const u = a[p][k], w = a[q][k]; a[p][k] = c * u - n * w; a[q][k] = n * u + c * w; } for (let k = 0; k < 3; k++) { const u = v[k][p], w = v[k][q]; v[k][p] = c * u - n * w; v[k][q] = n * u + c * w; } } if (off < 1e-20) break; }
+    const l = [a[0][0], a[1][1], a[2][2]], o = [0, 1, 2].sort((i, j) => l[i] - l[j]); return { l: o.map(i => l[i]), n: [v[0][o[0]], v[1][o[0]], v[2][o[0]]] };
+  }
+  function surfels(P, cell, minN = 8) {
+    const idx = new Map(), S = []; for (let i = 0; i < P.length; i += 3) { const x = P[i], y = P[i + 1], z = P[i + 2], k = key(Math.floor(x / cell), Math.floor(y / cell), Math.floor(z / cell)); let s = idx.get(k); if (s === undefined) { s = S.length; idx.set(k, s); S.push(new Float64Array(13)); S[s][10] = x; S[s][11] = y; S[s][12] = z; } const c = S[s], a = x - c[10], b = y - c[11], d = z - c[12]; c[0]++; c[1] += a; c[2] += b; c[3] += d; c[4] += a * a; c[5] += a * b; c[6] += a * d; c[7] += b * b; c[8] += b * d; c[9] += d * d; }
+    const out = [], map = new Map(); for (const [k, si] of idx) { const c = S[si], n = c[0]; if (n < minN) continue; const mx = c[1] / n, my = c[2] / n, mz = c[3] / n, e = eig3([c[4] / n - mx * mx, c[5] / n - mx * my, c[6] / n - mx * mz, c[7] / n - my * my, c[8] / n - my * mz, c[9] / n - mz * mz]); if (e.l[1] < cell * cell * 0.012 || e.l[0] > e.l[1] * 0.12) continue; /* ha de ser plana i no una línia */ map.set(k, out.length); out.push([c[10] + mx, c[11] + my, c[12] + mz, ...e.n]); }
+    return { cell, map, s: out };
+  }
+  function solveN(A, b) { const n = b.length, M = A.map((r, i) => [...r, b[i]]); for (let i = 0; i < n; i++) { let p = i; for (let k = i + 1; k < n; k++) if (Math.abs(M[k][i]) > Math.abs(M[p][i])) p = k; [M[i], M[p]] = [M[p], M[i]]; if (Math.abs(M[i][i]) < 1e-15) return null; for (let k = i + 1; k < n; k++) { const f = M[k][i] / M[i][i]; for (let j = i; j <= n; j++) M[k][j] -= f * M[i][j]; } } const x = Array(n).fill(0); for (let i = n - 1; i >= 0; i--) { let s = M[i][n]; for (let j = i + 1; j < n; j++) s -= M[i][j] * x[j]; x[i] = s / M[i][i]; } return x; }
+  /* parelles entre les superfícies que es mouen (Ms, ja transformades amb a,t al voltant de c0) i les fixes */
+  function match(Ms, F, c0, a, t, gate, cb) {
+    const cs = Math.cos(a), sn = Math.sin(a), h = F.cell, R = Math.min(2, Math.ceil(gate / h)), lat2 = (gate + h * 0.75) ** 2;
+    for (const m of Ms) {
+      const rx = m[0] - c0[0], ry = m[1] - c0[1], x = cs * rx - sn * ry + c0[0] + t[0], y = sn * rx + cs * ry + c0[1] + t[1], z = m[2] + t[2], nx = cs * m[3] - sn * m[4], ny = sn * m[3] + cs * m[4], nz = m[5], ix = Math.floor(x / h), iy = Math.floor(y / h), iz = Math.floor(z / h); let best = null, bd = lat2;
+      for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) for (let k = -R; k <= R; k++) { const q = F.map.get(key(ix + i, iy + j, iz + k)); if (q === undefined) continue; const f = F.s[q], d = (f[0] - x) ** 2 + (f[1] - y) ** 2 + (f[2] - z) ** 2; if (d < bd && Math.abs(nx * f[3] + ny * f[4] + nz * f[5]) > 0.9) { bd = d; best = f; } }
+      if (best) { const d = best[3] * (x - best[0]) + best[4] * (y - best[1]) + best[5] * (z - best[2]); cb(best, d, x - c0[0] - t[0], y - c0[1] - t[1]); } else cb(null);
+    }
+  }
+  function quality(Ms, F, c0, a, t) { let near = 0, n = 0; const e = []; match(Ms, F, c0, a, t, 0.1, (f, d) => { n++; if (f && Math.abs(d) < 0.1) { near++; e.push(Math.abs(d)); } }); e.sort((x, y) => x - y); return { n, near, comu: near / Math.max(1, n), med: e.length ? e[e.length >> 1] : Infinity }; }
+  /* Pm, Pf: punts en el mateix sistema (Float32/64Array xyz…). Retorna el moviment que falta fer i la qualitat abans i després */
+  function refine(Pm, Pf, opt = {}) {
+    const c0 = [0, 0, 0], nP = Pm.length / 3; for (let i = 0; i < Pm.length; i++) c0[i % 3] += Pm[i] / nP; const cap = opt.max || 4000;
+    const thin = l => { if (l.length <= cap) return l; const st = l.length / cap, o = []; for (let i = 0; i < cap; i++) o.push(l[Math.floor(i * st)]); return o; };
+    const levels = [[0.3, [0.6, 0.45, 0.3]], [0.15, [0.25, 0.15]], [0.08, [0.1, 0.06]]].map(([cell, gates]) => ({ gates, M: surfels(Pm, cell).s, F: surfels(Pf, cell) })), qM = levels[1].M, qF = levels[1].F;
+    if (qM.length < 60 || qF.s.length < 60) return { ok: false, why: 'pocs' };
+    /* la qualitat es mira només on els dos núvols poden coincidir: compta la fracció del més petit */
+    const qual = (a, t) => { const m = thin(qM), q = quality(m, qF, c0, a, t); q.comu = Math.min(1, q.near / m.length * qM.length / Math.min(qM.length, qF.s.length)); return q; }, q0 = qual(0, [0, 0, 0]); let r = 1, weak = 0;
+    const run = (a, t, from) => {
+      for (const { M: Ma, F, gates } of levels.slice(from)) {
+        const M = thin(Ma); if (M.length < 60 || F.s.length < 60) continue;
+        for (const gate of gates) for (let it = 0; it < 15; it++) {
+          const A = [0, 1, 2, 3].map(() => [0, 0, 0, 0]), b = [0, 0, 0, 0]; let n = 0, r2 = 0;
+          match(M, F, c0, a, t, gate, (f, d, x, y) => { if (!f || Math.abs(d) > gate) return; const w = 1 / (1 + (d / (gate * 0.3)) ** 2), J = [f[4] * x - f[3] * y, f[3], f[4], f[5]]; n++; r2 += x * x + y * y; for (let i = 0; i < 4; i++) { b[i] -= w * J[i] * d; for (let k = 0; k < 4; k++) A[i][k] += w * J[i] * J[k]; } });
+          if (n < 40) break; const L = r = r2 / n || 1, tr = A[1][1] + A[2][2] + A[3][3], s = tr * 0.001; weak = Math.min(2 * (A[1][1] * A[2][2] - A[1][2] ** 2) / Math.max(1e-9, A[1][1] + A[2][2]), A[3][3]) / tr; A[0][0] += s * L; for (let i = 1; i < 4; i++) A[i][i] += s;
+          const x = solveN(A, b); if (!x) break; a += x[0]; t = t.map((v, i) => v + x[i + 1]); if (Math.abs(x[0]) * Math.sqrt(L) + Math.hypot(x[1], x[2], x[3]) < 2e-4) break;
+        }
+      }
+      return { a, t };
+    };
+    const { a, t } = run(0, [0, 0, 0], 0), q1 = qual(a, t), R = Math.sqrt(r);
+    /* fiabilitat: es torna a ajustar des de posicions desplaçades; si no torna al mateix lloc, la zona comuna no fixa la posició */
+    let spread = 0; for (const [da, dx, dy, dz] of [[0.015, 0.06, 0.05, 0.04], [-0.015, -0.06, 0.05, -0.04], [0.015, -0.05, -0.06, -0.04], [-0.015, 0.05, -0.06, 0.04]]) { const k = run(a + da, [t[0] + dx, t[1] + dy, t[2] + dz], 1); spread = Math.max(spread, Math.abs(k.a - a) * R + Math.hypot(...k.t.map((v, i) => v - t[i]))); }
+    const c = rotZ(a, c0), d = { a, t: [c0[0] + t[0] - c[0], c0[1] + t[1] - c[1], t[2]] }, shift = Math.hypot(...t);
+    const why = q1.near < 60 || q1.comu < 0.05 ? 'poca' : shift > 1 || Math.abs(a) > 0.2 ? 'lluny' : spread > 0.03 ? 'insegur' : q1.comu < q0.comu * 0.9 && q1.med >= q0.med ? 'pitjor' : null;
+    return { ...d, ok: !why, why, q0, q1, shift, weak, spread };
+  }
+  return { rotZ, apply, solve, surfels, refine, quality };
+})();
+if (typeof module !== 'undefined') module.exports = GuaitaEncaix;
+</script>
+<script id="mod-ui">
+/* ============================================================
+   MÒDUL 4 · interfície de guaitaNuvol
+   ============================================================ */
+(() => {
+  'use strict';
+  const VER = '0.7.0', $ = id => document.getElementById(id), V = GuaitaVisorPunts.V;
+  const el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  /* ---------- idioma ----------
+     El text del codi és en català; en anglès es busca al diccionari GuaitaEN. Els missatges amb valors es reconeixen pel patró. */
+  let LANG = 'ca'; const LOC = () => LANG === 'en' ? 'en-GB' : 'ca-ES', EMSG = Object.keys(GuaitaEN).filter(k => k.includes('{}') && !k.includes('<')).map(k => [new RegExp('^' + k.split('{}').map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(.*)') + '$'), GuaitaEN[k]]);
+  function tr(s, ...v) {
+    if (Array.isArray(s)) { const k = s.join('{}'), p = (LANG === 'en' && GuaitaEN[k] || k).split('{}'); return p.reduce((o, t, i) => o + v[i - 1] + t); }
+    return LANG === 'en' ? GuaitaEN[s] ?? s : s;
+  }
+  const trE = s => { if (LANG !== 'en' || GuaitaEN[s]) return tr(s); for (const [r, t] of EMSG) { const m = r.exec(s); if (m) { let i = 0; return t.replace(/\{\}/g, () => m[++i]); } } return s; };
+  const fmt = (v, d = 2) => v.toLocaleString(LOC(), { minimumFractionDigits: d, maximumFractionDigits: d }).replace('-', '−');
+  const fmtN = n => n >= 1e6 ? fmt(n / 1e6, n < 1e7 ? 1 : 0) + ' M' : n >= 1e4 ? fmt(n / 1e3, 0) + ' k' : fmt(n, 0);
+  const parseNum = s => { const v = parseFloat(String(s).trim().replace('−', '-').replace(',', '.')); return isFinite(v) ? v : null; };
+  const store = { get(k, d) { try { const v = JSON.parse(localStorage.getItem('guaitaNuvol.' + k)); return v ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('guaitaNuvol.' + k, JSON.stringify(v)); } catch (e) { /* sense emmagatzematge */ } } };
+  let toastT; function toast(m, ms = 4200) { const t = $('toast'); t.textContent = m; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, ms); }
+  const reduced = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+  const LANGF = [], onLang = f => { LANGF.push(f); f(); };
+  /* textos de l'HTML: es guarda l'original català de cada un i es torna a escriure en canviar d'idioma */
+  const PAGE = []; { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, n => /^(SCRIPT|STYLE)$/.test(n.nodeName) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT); while (w.nextNode()) { const n = w.currentNode; if (n.nodeType === 3) { const t = n.data.trim(); if (GuaitaEN[t]) PAGE.push([n, null, n.data, t]); } else for (const a of ['title', 'aria-label']) { const t = n.getAttribute(a); if (GuaitaEN[t]) PAGE.push([n, a, t, t]); } } }
+  function pageLang() { document.documentElement.lang = LANG; for (const [n, a, full, k] of PAGE) { const t = full.replace(k, () => tr(k)); if (a) n.setAttribute(a, t); else n.data = t; } const b = $('langBtn'); b.textContent = LANG === 'en' ? 'CA' : 'EN'; b.title = LANG === 'en' ? 'Canvia al català' : 'Switch to English'; b.setAttribute('aria-label', b.title); }
+  { const q = new URLSearchParams(location.search).get('lang'), l = /^(ca|en)$/.test(q) ? q : store.get('lang', null); if (l === q) { store.set('lang', q); try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* oberta des del disc */ } } LANG = l || ((navigator.languages || [navigator.language || 'ca']).some(x => /^(ca|es)/i.test(x)) ? 'ca' : 'en'); pageLang(); }
+
+  let VP; try { VP = GuaitaVisorPunts.create($('gl'), { reduced, onCamera: () => camChanged(), onDraw: (w, h, d) => drawOver($('over'), w, h, d) }); }
+  catch (e) { $('hero').innerHTML = tr('<h1>No es pot obrir el visor</h1><p>') + esc(trE(e.message)) + tr(' Prova-ho amb una versió recent de Chrome, Edge, Firefox o Safari.</p>'); return; }
+  const CAM = VP.CAM;
+
+  /* ---------- estat ---------- */
+  const PAL = ['#D6FB41', '#FF5FD2', '#2FD9F2', '#FFD21F', '#FF8552', '#9D8CFF', '#4FE08A', '#F2F4F7', '#FF6B7D', '#5CA8FF', '#C9A36B'];
+  const S = { items: [], nid: 1, tool: 'nav', bounds: null, origin: [0, 0, 0], slice: { on: false, z: 1.2, t: 0.1, set: false }, box: { on: false, x0: 0, x1: 1, y0: 0, y1: 1, z0: 0, z1: 1, rot: 0 }, meas: [], mFrom: null, floor: null, orgSet: false, proj: null, sig: null, boxWait: null, bg: store.get('bg', 'grey'), budget: store.get('budget', matchMedia('(pointer:coarse)').matches ? 3e6 : 12e6), demo: null, show: { cube: true, prof: true } };
+  const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+  const loaded = () => S.items.filter(i => i.scan && i.scan.n);
+
+  let AL = null; /* alineació en curs */
+
+  /* ---------- lectura: Worker amb el mateix mòdul de la pàgina ---------- */
+  /* si el navegador bloqueja els Workers (previsualitzacions, llocs encastats), el mateix lector corre a la pàgina */
+  const work = (() => {
+    let w = null, ready = false, local = false, log = [], port = null, timer = 0; const open = p => { port = p; log.forEach(p); log = []; };
+    const goLocal = () => { if (ready || local) return; local = true; clearTimeout(timer); try { if (w) w.terminate(); } catch (e) { /* ja no hi és */ } const me = { postMessage: m => setTimeout(() => { if (m.ev !== 'ready') onRead({ data: m }); }) }; GuaitaE57.worker(me); S.local = true; open(m => me.onmessage({ data: m })); };
+    try {
+      w = new Worker(URL.createObjectURL(new Blob([$('mod-e57').textContent + '\nGuaitaE57.worker(self);'], { type: 'text/javascript' })));
+      w.onmessage = ev => { if (local) return; if (ev.data.ev === 'ready') { ready = true; clearTimeout(timer); open(m => w.postMessage(m)); return; } onRead(ev); };
+      w.onerror = e => { if (e.preventDefault) e.preventDefault(); if (ready) toast(tr('El lector s’ha aturat: ') + (e.message || tr('error desconegut')) + tr('. Torna a carregar la pàgina.'), 9000); else goLocal(); };
+      timer = setTimeout(goLocal, 2500);
+    } catch (e) { goLocal(); }
+    return { postMessage: m => port ? port(m) : log.push(m) };
+  })();
+  const waits = new Map(); let rq = 0;
+  const openMeta = file => new Promise((res, rej) => { const r = ++rq; waits.set(r, m => m.error ? rej(new Error(m.error)) : res(m.meta)); work.postMessage({ cmd: 'open', req: r, file }); });
+  const HB = 50000, HS = 0.02; /* histograma d'alçades: calaixos de 2 cm */
+  function onRead(ev) {
+    const m = ev.data; if (m.ev === 'meta') { const f = waits.get(m.req); waits.delete(m.req); if (f) f(m); return; }
+    const it = S.items.find(i => i.job === m.id); if (!it) return;
+    if (m.ev === 'progress') { it.p = m.p; const b = it.row && it.row.querySelector('.pg i'); if (b) b.style.width = (m.p * 100).toFixed(0) + '%'; return; }
+    if (m.ev === 'block') { it.O = m.origin; if (!S.orgSet) { S.orgSet = true; const w = V.add(EN.rotZ(it.a, it.O), it.T); S.origin = Math.max(...w.map(Math.abs)) < 2000 ? [0, 0, 0] : w.map((v, k) => k === 2 && Math.abs(v) < 2000 ? 0 : Math.round(v / 100) * 100); } if (it.fresh) { place(it); VP.clearScan(it.scan); it.hist = new Uint32Array(HB); it.hw = 1; it.samp = []; it.is = []; it.fresh = false; } VP.addBlock(it.scan, m); digest(it, m); const first = !S.fitted; S.fitted = true; rebound(); if (first) fitAll(); return; }
+    if (m.ev === 'done') { it.state = 'ok'; it.job = null; trimTo(it, share()(it)); /* per si mentrestant se n'han obert més */ if (m.truncated) toast(it.name + tr(': el fitxer s’acaba abans d’hora; es mostra el que s’ha pogut llegir.')); }
+    if (m.ev === 'error') { it.state = 'err'; it.job = null; it.err = m.error; }
+    rebound(); renderScans(); if (m.ev === 'done' && loaded().length === 1 && !busy() && !S.proj) fitAll();
+
+  }
+  /* posició d'un escaneig: món = Rz(a)·punt + T. T és absoluta; it.t és la mateixa, relativa a l'origen de l'escena i al del fitxer */
+  const EN = GuaitaEncaix, deg = v => v * 180 / Math.PI, tf = (it, p) => V.add(EN.rotZ(it.a, p), it.t), untf = (it, p) => EN.rotZ(-it.a, V.sub(p, it.t));
+  function place(it) { it.t = V.sub(V.add(EN.rotZ(it.a, it.O), it.T), S.origin); it.scan.rot = it.a; it.scan.off = it.t; }
+  function setPlace(it, a, t) {
+    const ends = S.meas.flatMap(m => [['a', m.ia], ['b', m.ib]].filter(e => e[1] === it.id).map(([k]) => [m, k, untf(it, m[k])])); /* les mesures van amb el seu escaneig */
+    it.a = Math.atan2(Math.sin(a), Math.cos(a)); if (Math.abs(it.a) < 1e-12) it.a = 0; it.T = V.sub(V.add(t, S.origin), EN.rotZ(it.a, it.O)); place(it); for (const [m, k, p] of ends) m[k] = tf(it, p); relim(it);
+  }
+  const moved = it => Math.abs(it.a) > 1e-9 || Math.hypot(...it.T) > 1e-6;
+  const busy = () => S.items.some(i => i.state === 'wait');
+  function digest(it, b) {
+    const P = b.pos, h = it.hist; for (let i = 2; i < P.length; i += 3) { const k = Math.floor(P[i] / HS) + HB / 2; if (k >= 0 && k < HB) h[k]++; }
+    const n = Math.min(b.n, Math.max(4000, Math.ceil(b.n / 48))); it.samp.push(P.slice(0, n * 3)); if (b.inten) { it.is.push(...b.inten.slice(0, Math.min(n, 4000))); const s = it.is.slice().sort((x, y) => x - y); it.scan.ir = [s[Math.floor(s.length * 0.01)], s[Math.floor(s.length * 0.99)]]; if (it.scan.ir[1] <= it.scan.ir[0]) it.scan.ir[1] = it.scan.ir[0] + 1; }
+    /* límits robustos: els que el fitxer declara poden ser erronis, i sempre hi ha punts perduts */
+    relim(it);
+  }
+  function relim(it) {
+    const cs = Math.cos(it.a), sn = Math.sin(it.a); let N = 0; it.samp.forEach(s => { N += s.length / 3; }); it.lim = { min: [], max: [] };
+    for (let k = 0; k < 3; k++) { const a = new Float64Array(N); let w = 0; for (const s of it.samp) for (let i = 0; i < s.length; i += 3) a[w++] = k === 2 ? s[i + 2] + it.t[2] : k ? s[i] * sn + s[i + 1] * cs + it.t[1] : s[i] * cs - s[i + 1] * sn + it.t[0]; a.sort(); const lo = a[Math.floor(N * 0.003)], hi = a[Math.min(N - 1, Math.floor(N * 0.997))], pad = (hi - lo) * 0.01 + 0.02; it.lim.min.push(lo - pad); it.lim.max.push(hi + pad); }
+  }
+  /* ---------- fitxers recents: nom, mida, data i enllaç a l'original (IndexedDB); mai el contingut ---------- */
+  const REC = { list: [], max: 10, h: new WeakMap() /* File → enllaç */ };
+  const recDB = (mode, f) => new Promise((res, rej) => { const o = indexedDB.open('guaitaNuvol', 1); o.onupgradeneeded = () => o.result.createObjectStore('kv'); o.onerror = () => rej(o.error); o.onsuccess = () => { const db = o.result; let q; try { const t = db.transaction('kv', mode); q = f(t.objectStore('kv')); t.oncomplete = () => { db.close(); res(q.result); }; t.onabort = t.onerror = () => { db.close(); rej(t.error); }; } catch (e) { db.close(); rej(e); } }; });
+  /* els desats van en cua, i cadascun escriu la llista tal com és en aquell moment */
+  const recPut = async () => { try { await recDB('readwrite', s => s.put(REC.list, 'recents')); } catch (e) { try { await recDB('readwrite', s => s.put(REC.list.map(r => ({ ...r, h: null })), 'recents')); } catch (e2) { /* sense emmagatzematge: la llista dura el que duri la pàgina */ } } };
+  let recQ = Promise.resolve(); const recSave = () => (recQ = REC.saving = recQ.then(recPut));
+  const recLoad = async () => { try { const l = await recDB('readonly', s => s.get('recents')); if (Array.isArray(l)) REC.list = [...REC.list, ...l.filter(r => !REC.list.some(x => recSame(x, r)))].slice(0, REC.max); } catch (e) { /* res desat */ } renderRec(); };
+  const recSame = (a, b) => a.name === b.name && a.size === b.size;
+  function recAdd(f) { const r = { name: f.name, size: f.size, t: Date.now(), h: REC.h.get(f) || null }, old = REC.list.find(x => recSame(x, r)); if (!r.h && old) r.h = old.h; REC.list = [r, ...REC.list.filter(x => x !== old)].slice(0, REC.max); recSave(); renderRec(); }
+  function recClear() { REC.list = []; recSave(); renderRec(); }
+  async function recOpen(r) {
+    if (!r.h) { toast(tr`Aquest navegador no pot reobrir ${r.name} directament. Tria’l a la finestra de fitxers.`, 6000); pickFiles(); return; }
+    try { const o = { mode: 'read' }; if (r.h.queryPermission && await r.h.queryPermission(o) !== 'granted' && await r.h.requestPermission(o) !== 'granted') { toast(tr('Sense el teu permís no es pot tornar a llegir ') + r.name + '.'); return; } const f = await r.h.getFile(); REC.h.set(f, r.h); openFiles([f]); }
+    catch (e) { toast(e.name === 'NotFoundError' ? tr`No es troba ${r.name}. Potser s’ha mogut, ha canviat de nom o el disc no està connectat.` : tr`No s’ha pogut reobrir ${r.name}. Torna’l a triar amb «Obre».`, 7000); }
+  }
+  const recDay = t => { const d = new Date(t), n = new Date(), k = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(), q = Math.round((k(n) - k(d)) / 864e5), h = d.toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit' }); return q === 0 ? tr('avui, ') + h : q === 1 ? tr('ahir, ') + h : d.toLocaleDateString(LOC(), { day: 'numeric', month: 'numeric', year: 'numeric' }); };
+  const recMB = n => n < 1e6 ? fmt(Math.max(1, n / 1e3), 0) + ' kB' : fmt(n / 1e6, 0) + ' MB';
+  function renderRec() {
+    const L = $('recList'); if (!L) return; $('hero').classList.toggle('rec', REC.list.length > 0); L.innerHTML = '';
+    for (const r of REC.list) { const b = el('button', 'rc', `<span class="nm">${esc(r.name)}</span><span class="in">${recMB(r.size)}, ${recDay(r.t)}</span>`); b.title = tr('Obre ') + r.name; b.onclick = () => recOpen(r); L.append(b); }
+  }
+  const attach = (it, file, meta, visible = true) => Object.assign(it, { file, meta, state: 'wait', p: 0, scan: VP.addScan({ color: hex(it.hex), visible }), hist: new Uint32Array(HB), hw: 1, samp: [], is: [] });
+  async function openFiles(list) {
+    if (AL) alEnd(); list = [...list]; const pr = list.find(isProj); if (pr) { await openProject(pr); list = list.filter(f => !isProj(f)); if (!list.length) return; }
+    let files = list.filter(f => /\.e57$/i.test(f.name)); if (!files.length) { if (list.length) toast(tr('Aquest visor obre fitxers .e57 i federacions .gnuvol.json.')); return; }
+    if (lost().length) { files = await linkFiles(files); if (!files.length) return; }
+    $('hero').hidden = true; const fresh = [];
+    for (const f of files) {
+      if (S.items.some(i => i.file && i.file.name === f.name && i.file.size === f.size && i.file.lastModified === f.lastModified)) { toast(f.name + tr(' ja és obert.')); continue; }
+      try {
+        const m = await openMeta(f); recAdd(f); m.scans.forEach(sc => { const base = f.name.replace(/\.e57$/i, ''), c = PAL[(S.nid - 1) % PAL.length], it = attach({ id: S.nid++, name: m.scans.length > 1 ? (sc.name || base + ' ' + (sc.index + 1)) : base, hex: c, a: 0, T: [0, 0, 0] }, f, sc); S.items.push(it); fresh.push(it); });
+      } catch (e) { S.items.push({ id: S.nid++, file: null, name: f.name, state: 'err', err: e.message }); }
+    }
+    if (matchMedia('(max-width:700px)').matches) $('wScans').classList.add('fold');
+    if (fresh.length) S.demo.s.visible = false; $('wScans').hidden = false; renderScans(); if (fresh.length) queue(fresh);
+  }
+  /* repartiment del límit: els escanejos reduïts (cap) conserven els seus punts i els altres es reparteixen la resta
+     en proporció. Cada un dels altres té garantida mitja part igual; només si no hi cap baixen també els reduïts. */
+  function share() {
+    const a = S.items.filter(i => i.meta && i.state !== 'err'), red = a.filter(i => i.cap), lli = a.filter(i => !i.cap), B = S.budget;
+    const F = red.reduce((s, i) => s + i.cap, 0), tot = lli.reduce((s, i) => s + i.meta.count, 0), min = lli.reduce((s, i) => s + Math.min(i.meta.count, B / (2 * a.length)), 0), rest = Math.max(B - F, min), kf = Math.min(1, (B - (lli.length ? Math.min(rest, tot) : 0)) / Math.max(1, F)), kl = Math.min(1, rest / Math.max(1, tot));
+    return it => Math.max(1, Math.round(it.cap ? it.cap * kf : it.meta.count * kl));
+  }
+  /* retalla a l'instant, sense rellegir; hw manté el pes de l'escaneig al perfil d'alçades */
+  function trimTo(it, want) { const n = it.scan.n; if (!n || want >= it.q) return; VP.trimScan(it.scan, Math.max(1, Math.round(n * want / it.q))); it.hw *= it.scan.n / n; it.q = want; }
+  function queue(list) { const w = share(); for (const i of loaded()) if (!list.includes(i)) trimTo(i, w(i)); for (const it of list) { it.job = it.id + ':' + (++rq); it.state = 'wait'; it.p = 0; it.fresh = true; it.q = w(it); work.postMessage({ cmd: 'read', id: it.job, file: it.file, scan: it.meta, want: it.q }); } renderScans(); }
+  function reread() { const w = share(); queue(S.items.filter(i => i.file && i.state === 'ok' && w(i) > i.q * 1.02)); rebound(); }
+  /* redueix només aquest escaneig a la meitat del que té carregat */
+  const canHalve = it => it.state === 'ok' && it.scan.n >= 2000, frac = h => ['', '½', '¼', '⅛'][h] || '1/' + 2 ** h;
+  function halve(it) { if (!canHalve(it)) return; const w = Math.round(it.q / 2); trimTo(it, w); it.cap = w; it.half = (it.half || 0) + 1; rebound(); renderScans(); }
+  function restore(it) { it.cap = null; it.half = 0; queue([it]); }
+  function removeItem(it) { if (AL) alEnd(); if (it.job) work.postMessage({ cmd: 'stop', id: it.job }); if (it.scan) VP.removeScan(it.scan); S.items = S.items.filter(x => x !== it); if (!S.items.length) { S.orgSet = false; S.origin = [0, 0, 0]; S.proj = null; S.sig = null; S.boxWait = null; S.bounds = null; S.meas = []; S.mFrom = null; S.slice.on = false; S.slice.set = false; Object.assign(S.box, { on: false, x0: 0, x1: 1, y0: 0, y1: 1, z0: 0, z1: 1, rot: 0 }); S.fitted = false; S.floor = null; $('wSec').hidden = true; $('hero').hidden = false; demoHome(); } rebound(); renderScans(); }
+
+  /* ---------- límits, terra i secció ---------- */
+  function rebound() {
+    const a = loaded().filter(i => i.lim && i.scan.visible), old = S.bounds, abs = old && S.box.on ? boxAbs() : null;
+    if (a.length) { S.bounds = { min: [0, 1, 2].map(k => Math.min(...a.map(i => i.lim.min[k]))), max: [0, 1, 2].map(k => Math.max(...a.map(i => i.lim.max[k]))) }; }
+    else if (!loaded().length) S.bounds = { min: S.demo.min, max: S.demo.max };
+    if (abs && S.bounds) { const F = boxFrame(); for (const [k, r, i] of [['x', F.ru, 0], ['y', F.rw, 1], ['z', F.rz, 2]]) { const f = v => Math.max(0, Math.min(1, (v - r[0]) / (r[1] - r[0]))); if (S.box[k + '0'] > 0) S.box[k + '0'] = f(abs.lo[i]); if (S.box[k + '1'] < 1) S.box[k + '1'] = f(abs.hi[i]); } }
+    if (a.length) {
+      const h = sumHist(), k0 = idx(S.bounds.min[2]), k1 = idx(S.bounds.max[2]), m = k0 + (k1 - k0) * 0.8 /* el pic més fort, sense comptar la zona del sostre */; let b = k0, v = 0; for (let i = k0; i <= m; i++) { const x = h[i] + (h[i + 1] || 0); if (x > v) { v = x; b = i; } } S.floor = (b + 1 - HB / 2) * HS;
+      VP.st.zr = [S.bounds.min[2], S.bounds.max[2]]; if (!S.slice.set) S.slice.z = Math.min(S.bounds.max[2], S.floor + 1.2);
+    }
+    if (S.boxWait && a.length && !busy()) boxRestore();
+    if (S.sig === 'espera' && !busy() && !lost().length) S.sig = sig();
+    $('prof').hidden = !loaded().length || !S.show.prof; placeDemo(); layout(); applyCuts(); syncAll();
+  }
+  const idx = z => Math.max(0, Math.min(HB - 1, Math.floor(z / HS) + HB / 2));
+  function sumHist() { const h = new Float64Array(HB); if (!S.bounds) return h; const a = loaded().filter(i => i.scan.visible && i.hist), k0 = idx(S.bounds.min[2]), k1 = idx(S.bounds.max[2]); for (const i of a) { const d = Math.round(i.t[2] / HS); for (let k = Math.max(k0, d); k <= Math.min(k1, HB - 1 + d); k++) h[k] += (i.hist[k - d] || 0) * i.hw; } return h; }
+  function boxFrame() { const b = S.bounds, r = S.box.rot * Math.PI / 180, u = [Math.cos(r), Math.sin(r), 0], w = [-Math.sin(r), Math.cos(r), 0], rng = ax => { let lo = Infinity, hi = -Infinity; for (let i = 0; i < 4; i++) { const d = (i & 1 ? b.max[0] : b.min[0]) * ax[0] + (i & 2 ? b.max[1] : b.min[1]) * ax[1]; lo = Math.min(lo, d); hi = Math.max(hi, d); } return [lo, hi]; }; return { r, u, w, ru: rng(u), rw: rng(w), rz: [b.min[2], b.max[2]] }; }
+  function boxAbs() { const c = S.box, F = boxFrame(), L = (r, f) => r[0] + f * (r[1] - r[0]); return { F, lo: [L(F.ru, c.x0), L(F.rw, c.y0), L(F.rz, c.z0)], hi: [L(F.ru, c.x1), L(F.rw, c.y1), L(F.rz, c.z1)] }; }
+  function applyCuts() {
+    const c = S.box, B = 1e9; VP.st.box = null; if (c.on && S.bounds) { const a = boxAbs(); VP.st.box = { rot: a.F.r, min: ['x0', 'y0', 'z0'].map((k, i) => c[k] <= 0 ? -B : a.lo[i]), max: ['x1', 'y1', 'z1'].map((k, i) => c[k] >= 1 ? B : a.hi[i]) }; }
+    VP.st.slice = S.slice.on ? [S.slice.z - S.slice.t / 2, S.slice.z + S.slice.t / 2] : null; VP.redraw();
+  }
+
+  /* ---------- exemple: la caseta de Guaita, escanejada de veritat des de tres estacions ---------- */
+  function makeDemo() {
+    const A = 2.6, D = 3.6, E = 2.9, R = 4.7, C = { sud: [0, 229, 255], est: [255, 225, 0], ver: [215, 247, 74], mag: [255, 45, 203], ter: [120, 130, 142], por: [70, 58, 46] }, tri = [];
+    const quad = (a, b, c, d, col) => { tri.push([a, b, c, col], [a, c, d, col]); };
+    quad([-A, -D, 0], [A, -D, 0], [A, -D, E], [-A, -D, E], C.sud); tri.push([[-A, -D, E], [A, -D, E], [0, -D, R], C.sud]); quad([A, D, 0], [-A, D, 0], [-A, D, E], [A, D, E], C.sud); tri.push([[A, D, E], [-A, D, E], [0, D, R], C.sud]);
+    quad([A, -D, 0], [A, D, 0], [A, D, E], [A, -D, E], C.est); quad([-A, D, 0], [-A, -D, 0], [-A, -D, E], [-A, D, E], C.est); const o = 0.35, dz = o * (R - E) / A;
+    quad([0, -D - o, R], [0, D + o, R], [-A - o, D + o, E - dz], [-A - o, -D - o, E - dz], C.ver); quad([0, -D - o, R], [0, D + o, R], [A + o, D + o, E - dz], [A + o, -D - o, E - dz], C.mag);
+    const pos = [], rgb = [], gp = [], gc = [], L = V.norm([0.35, -0.55, 0.75]), ST = [[-5.5, -8.5, 1.6], [8.5, -4.5, 1.6], [-7.5, 7, 1.6]], cast = (O, d) => {
+      let t = d[2] < -1e-4 ? -O[2] / d[2] : 1e9, col = C.ter, k = 0.9; for (const [a, b, c, q] of tri) { const e1 = V.sub(b, a), e2 = V.sub(c, a), p = V.cross(d, e2), det = V.dot(e1, p); if (Math.abs(det) < 1e-9) continue; const s = V.sub(O, a), u = V.dot(s, p) / det; if (u < 0 || u > 1) continue; const r = V.cross(s, e1), v = V.dot(d, r) / det; if (v < 0 || u + v > 1) continue; const x = V.dot(e2, r) / det; if (x > 0.01 && x < t) { t = x; col = q; k = 0.62 + 0.38 * Math.abs(V.dot(V.norm(V.cross(e1, e2)), L)); } }
+      return [t, col, k];
+    };
+    const NA = 720, NE = 170; for (let a = 0; a < NA; a++) for (const O of ST) { const th = a / NA * 2 * Math.PI; for (let e = 0; e < NE; e++) { const el2 = -0.75 + e / NE * 1.35, d = [Math.cos(el2) * Math.cos(th), Math.cos(el2) * Math.sin(th), Math.sin(el2)]; let [t, col, k] = cast(O, d); if (t > 26) continue; t += (Math.random() - 0.5) * 0.02; const p = V.add(O, V.mul(d, t)), r = Math.hypot(p[0], p[1]); if (r > 11) continue; if (col === C.ter) k *= 1 - 0.55 * r / 11; else if (Math.abs(p[1] + D) < 0.05 && Math.abs(p[0]) < 0.5 && p[2] < 2.1) col = C.por; const [q, c] = col === C.ter ? [gp, gc] : [pos, rgb]; q.push(p[0], p[1], p[2]); c.push(col[0] * k, col[1] * k, col[2] * k, 255); } }
+    /* eixos, amb el codi de la caseta de vistes: positiu continu, negatiu discontinu, origen a la cantonada davantera esquerra */
+    const ap = [], ac = [], O = [-A - 0.03, -D - 0.03, 0.03], tips = []; [[1, 0, 0], [0, 1, 0], [0, 0, 1]].forEach((d, i) => { const len = [2 * A + 2.5, 2 * D + 2.5, R + 1.3][i], c = hex(AXC[i]).map(v => v * 255), put = t => { for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const q = V.add(O, V.mul(d, t)); q[(i + 1) % 3] += a * 0.02; q[(i + 2) % 3] += b * 0.02; ap.push(...q); ac.push(...c, 255); } }; for (let t = 0; t <= len; t += 0.004) put(t); for (let t = 0; t <= 1.6; t += 0.004) if (t % 0.32 < 0.18) put(-t); tips.push(V.add(O, V.mul(d, len + 0.3))); });
+    const s = VP.addScan({ demo: true, reveal: reduced() ? 1 : 0 }), blk = (p, c, tag) => VP.addBlock(s, { n: p.length / 3, pos: new Float32Array(p), rgb: new Uint8Array(c), inten: null, tag }); blk(pos, rgb); blk(gp, gc, tr('terra')); blk(ap, ac);
+    S.demo = { s, tips, min: [-5, -6, 0], max: [5, 6, R] }; demoHome();
+    if (s.reveal < 1) { const t0 = performance.now(), go = now => { const k = Math.max(0, Math.min(1, (now - t0) / 2400)); s.reveal = 1 - Math.pow(1 - k, 2); VP.redraw(); if (k < 1) requestAnimationFrame(go); }; requestAnimationFrame(go); }
+  }
+  /* sense cap núvol: la caseta al mig, amb el terra, i activa */
+  function demoHome() { const s = S.demo.s; s.visible = true; placeDemo(); S.bounds = { min: S.demo.min, max: S.demo.max }; CAM.proj = 'axo'; CAM.theta = -Math.PI / 3.2; CAM.phi = 1.12; CAM.target = [0, -0.6, -0.2]; CAM.dist = 34; VP.matrix(); }
+  /* amb núvols: al costat oest del límit visible, a la cota del terra i a mida real. No té coordenades pròpies, i per això serveix igual amb UTM */
+  function placeDemo() {
+    const s = S.demo.s, all = loaded().filter(i => i.lim), v = all.filter(i => i.scan.visible), a = v.length ? v : all; s.hide = a.length ? tr('terra') : null;
+    s.off = a.length ? [Math.min(...a.map(i => i.lim.min[0])) - 6.1, Math.min(...a.map(i => i.lim.min[1])) + 3.6, S.floor ?? Math.min(...a.map(i => i.lim.min[2]))] : [0, 0, 0]; VP.redraw();
+  }
+  const demoBox = () => { const o = S.demo.s.off; return { min: V.add(o, [-4.3, -5.3, 0]), max: V.add(o, [5.4, 6.2, 6]) }; };
+  function setDemo(on) {
+    S.demo.s.visible = on; placeDemo(); renderScans(); syncAll(); if (!on || !loaded().length) return;
+    const b = demoBox(), [w, h] = VP.size(), out = [0, 1, 2, 3, 4, 5, 6, 7].some(i => { const q = VP.project([i & 1 ? b.max[0] : b.min[0], i & 2 ? b.max[1] : b.min[1], i & 4 ? b.max[2] : b.min[2]]); return q[2] <= 0 || q[0] < VP.st.inset[0] || q[0] > w - VP.st.inset[1] || q[1] < 0 || q[1] > h; });
+    if (out) VP.fit({ min: b.min.map((v, k) => Math.min(v, S.bounds.min[k])), max: b.max.map((v, k) => Math.max(v, S.bounds.max[k])) });
+  }
+
+  /* ---------- vistes ---------- */
+  const TRI = [0.45, 0.72, 0.53];
+  function fitAll(over) { if (S.bounds) VP.fit(S.box.on ? boxBounds() : S.bounds, over); }
+  function boxBounds() { const a = boxAbs(), c = []; for (let i = 0; i < 4; i++) { const u = i & 1 ? a.hi[0] : a.lo[0], w = i & 2 ? a.hi[1] : a.lo[1]; c.push([a.F.u[0] * u + a.F.w[0] * w, a.F.u[1] * u + a.F.w[1] * w]); } return { min: [Math.min(...c.map(p => p[0])), Math.min(...c.map(p => p[1])), a.lo[2]], max: [Math.max(...c.map(p => p[0])), Math.max(...c.map(p => p[1])), a.hi[2]] }; }
+  const phiOf = d => Math.max(0.0005, Math.min(Math.PI - 0.0005, Math.acos(d[2] / V.len(d))));
+  function goDir(d) { if (CAM.proj === 'mil' || CAM.proj === 'cav') CAM.proj = 'axo'; VP.animate({ theta: Math.abs(d[0]) + Math.abs(d[1]) < 1e-6 ? -Math.PI / 2 : Math.atan2(d[1], d[0]), phi: phiOf(d) }); }
+  function goDirKeep(d) { const hz = Math.abs(d[0]) + Math.abs(d[1]) > 1e-6; if (CAM.proj === 'mil' || CAM.proj === 'cav') { if (hz) VP.animate({ theta: Math.atan2(d[1], d[0]) }); else goDir(d); return; } goDir(d); }
+  const setProj = p => { CAM.proj = p; VP.matrix(); syncAll(); };
+  const NAV = { N: [0, 1, 0], S: [0, -1, 0], E: [1, 0, 0], O: [-1, 0, 0], PL: [0, 0, 1] }, AXO = { SO: [-1, -1, 'sud-oest'], SE: [1, -1, 'sud-est'], NE: [1, 1, 'nord-est'], NO: [-1, 1, 'nord-oest'] }, axoDir = k => [AXO[k][0] * TRI[0], AXO[k][1] * TRI[1], TRI[2]];
+  const PN = { axo: 'Axonomètrica', conic: 'Cònica', cav: 'Cavallera', mil: 'Militar' }, BGS = { sky: ['Cel', 'linear-gradient(#7FB0E8,#F2F5F8)'], white: ['Blanc', '#fff'], grey: ['Gris fosc', '#23272E'], black: ['Negre', '#0A0C0B'] }, COLS = { rgb: 'Color real', inten: 'Intensitat', alt: 'Alçada', scan: 'Escaneig' };
+  const setBg = b => { S.bg = b; store.set('bg', b); $('view').className = 'bg-' + b; VP.redraw(); syncAll(); };
+  function setCol(m) { VP.st.mode = m; VP.redraw(); syncAll(); const a = loaded(); if (m === 'inten' && a.length && !a.some(i => i.scan.hasInten)) toast(tr('Aquests escanejos no porten intensitat; es mostren amb el seu color.')); if (m === 'rgb' && a.length && !a.some(i => i.scan.hasRgb)) toast(tr('Aquests escanejos no porten color real.')); }
+
+  /* ---------- caseta de vistes (portada de guaitaBIMup Espai) ---------- */
+  const CUBE = { hover: null, drag: null }, CS = 24, HW = 0.75, HD = 1, HBZ = -0.65, HE = 0.3, HR = 0.95, AXC = ['#DB3B3B', '#3AA23A', '#5B8BF0'];
+  function cubeBasis() { const th = CAM.proj === 'cav' ? Math.round(CAM.theta / (Math.PI / 2)) * Math.PI / 2 : CAM.theta, ph = CAM.proj === 'mil' ? 0.5 : CAM.proj === 'cav' ? 1.25 : Math.max(0.05, Math.min(Math.PI - 0.05, CAM.phi)); return { r: [-Math.sin(th), Math.cos(th), 0], u: [-Math.cos(ph) * Math.cos(th), -Math.cos(ph) * Math.sin(th), Math.sin(ph)], f: [Math.sin(ph) * Math.cos(th), Math.sin(ph) * Math.sin(th), Math.cos(ph)] }; }
+  const cubeProj = (p, b) => [60 + V.dot(p, b.r) * CS, 56 - V.dot(p, b.u) * CS];
+  const HF = [
+    { v: [[-HW, -HD, HBZ], [HW, -HD, HBZ], [HW, -HD, HE], [0, -HD, HR], [-HW, -HD, HE]], n: [0, -1, 0], d: [0, -1, 0], t: 'Davant', door: [[-0.2, -HD, HBZ], [0.2, -HD, HBZ], [0.2, -HD, HBZ + 0.72], [-0.2, -HD, HBZ + 0.72]] },
+    { v: [[HW, HD, HBZ], [-HW, HD, HBZ], [-HW, HD, HE], [0, HD, HR], [HW, HD, HE]], n: [0, 1, 0], d: [0, 1, 0], t: 'Darrere' },
+    { v: [[HW, -HD, HBZ], [HW, HD, HBZ], [HW, HD, HE], [HW, -HD, HE]], n: [1, 0, 0], d: [1, 0, 0], t: 'Dreta' }, { v: [[-HW, HD, HBZ], [-HW, -HD, HBZ], [-HW, -HD, HE], [-HW, HD, HE]], n: [-1, 0, 0], d: [-1, 0, 0], t: 'Esquerra' },
+    { v: [[HW, -HD, HE], [HW, HD, HE], [0, HD, HR], [0, -HD, HR]], n: V.norm([HR - HE, 0, HW]), d: [0, 0, 1], t: 'Dalt' }, { v: [[-HW, HD, HE], [-HW, -HD, HE], [0, -HD, HR], [0, HD, HR]], n: V.norm([HE - HR, 0, HW]), d: [0, 0, 1], t: 'Dalt' },
+    { v: [[-HW, -HD, HBZ], [-HW, HD, HBZ], [HW, HD, HBZ], [HW, -HD, HBZ]], n: [0, 0, -1], d: [0, 0, -1], t: 'Baix' }];
+  const HCORN = [], HEDG = []; for (const sx of [-1, 1]) for (const sy of [-1, 1]) { for (const sz of [-1, 1]) HCORN.push({ p: [sx * HW, sy * HD, sz > 0 ? HR : HBZ], d: [sx * TRI[0], sy * TRI[1], sz * TRI[2]], t: 'Axonometria trimètrica' }); HEDG.push({ a: [sx * HW, sy * HD, HBZ], b: [sx * HW, sy * HD, HE], fs: [sy < 0 ? 0 : 1, sx > 0 ? 2 : 3], d: [sx, sy, 0], t: 'Alçat a 45°' }); }
+  HEDG.push({ a: [0, -HD, HR], b: [0, HD, HR], fs: [4, 5], d: [0, 0, 1], t: 'Planta' });
+  const HO = [-HW, -HD, HBZ], HAX = [{ d: [1, 0, 0], p: 2 * HW + 0.85, i: 2 * HW, k: 0, t: 'X' }, { d: [0, 1, 0], p: 2 * HD + 1.15, i: 2 * HD, k: 1, t: 'Y' }, { d: [0, 0, 1], p: HR - HBZ + 0.65, i: HE - HBZ, k: 2, t: 'Z' }], centre = f => V.mul(f.v.reduce(V.add, [0, 0, 0]), 1 / f.v.length);
+  const houseFaces = b => HF.filter(f => V.dot(f.n, b.f) > 0.02).sort((p, q) => V.dot(centre(p), b.f) - V.dot(centre(q), b.f));
+  const inPoly = (pts, x, y) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], d = pts[j]; if ((a[1] > y) !== (d[1] > y) && x < (d[0] - a[0]) * (y - a[1]) / (d[1] - a[1]) + a[0]) c = !c; } return c; };
+  const covers = (E, e, b) => houseFaces(b).some(f => inPoly(f.v.map(p => cubeProj(p, b)), e[0], e[1]) && V.dot(f.n, V.sub(f.v[0], E)) / V.dot(f.n, b.f) > 0);
+  function cubeAxes(g, b, front) {
+    const C = [0, 0, (HBZ + HR) / 2]; for (const a of HAX) for (const [t0, t1, sg] of [[0, a.i, 1], [a.i, a.p, 1], [0, 0.85, -1]]) { const at = t => V.add(HO, V.mul(a.d, sg * t)); if ((V.dot(V.sub(at((t0 + t1) / 2), C), b.f) > 0) !== front) continue; const p = cubeProj(at(t0), b), q = cubeProj(at(t1), b); g.strokeStyle = AXC[a.k]; g.lineWidth = 1.6; g.lineCap = 'round'; g.setLineDash(sg > 0 ? [] : [3.5, 3]); g.beginPath(); g.moveTo(...p); g.lineTo(...q); g.stroke(); g.setLineDash([]); }
+    if (front) for (const a of HAX) { const E = V.add(HO, V.mul(a.d, a.p + 0.25)), e = cubeProj(E, b); if (covers(E, e, b)) continue; g.fillStyle = 'rgba(27,29,33,.88)'; g.beginPath(); g.arc(e[0], e[1], 6.5, 0, 7); g.fill(); g.fillStyle = AXC[a.k]; g.font = '700 9px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(a.t, e[0], e[1] + 0.5); }
+  }
+  function drawCube() {
+    const g = $('vcube').getContext('2d'), b = cubeBasis(), path = p => { g.beginPath(); p.forEach((q, i) => i ? g.lineTo(...q) : g.moveTo(...q)); }; g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, 120, 120); cubeAxes(g, b, false); const L = V.norm([0.35, -0.55, 0.75]), h = CUBE.hover;
+    for (const f of houseFaces(b)) { const c = Math.round(212 * (0.58 + 0.42 * Math.max(0, V.dot(f.n, L)))); path(f.v.map(p => cubeProj(p, b))); g.closePath(); g.fillStyle = `rgb(${c},${c},${c - 3})`; g.fill(); if (h && h.f === f) { g.fillStyle = 'rgba(198,255,26,.6)'; g.fill(); } g.strokeStyle = '#1B1D21'; g.lineWidth = 1; g.lineJoin = 'round'; g.stroke(); if (f.door) { path(f.door.map(p => cubeProj(p, b))); g.closePath(); g.fillStyle = '#5b4a38'; g.fill(); g.lineWidth = 0.8; g.stroke(); } }
+    if (h && h.e) { path([cubeProj(h.e.a, b), cubeProj(h.e.b, b)]); g.strokeStyle = 'rgba(198,255,26,.95)'; g.lineWidth = 3.2; g.stroke(); }
+    if (h && h.c) { const q = cubeProj(h.c.p, b); g.fillStyle = 'rgba(198,255,26,.85)'; g.strokeStyle = '#1B1D21'; g.lineWidth = 1; g.beginPath(); g.arc(q[0], q[1], 4.5, 0, 7); g.fill(); g.stroke(); } cubeAxes(g, b, true);
+  }
+  function cubeRegion(ev) {
+    const r = $('vcube').getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top, b = cubeBasis(), C0 = [0, 0, (HBZ + HR) / 2]; let best = null, bd = 49;
+    for (const c of HCORN) { if (V.dot(V.sub(c.p, C0), b.f) <= 0) continue; const q = cubeProj(c.p, b), d = (q[0] - x) ** 2 + (q[1] - y) ** 2; if (d < bd) { bd = d; best = c; } } if (best) return { c: best, dir: best.d, t: tr(best.t) };
+    const vis = houseFaces(b); let be = null, bed = 20; for (const e of HEDG) { if (!e.fs.some(i => vis.includes(HF[i]))) continue; const p = cubeProj(e.a, b), q = cubeProj(e.b, b), vx = q[0] - p[0], vy = q[1] - p[1], t = Math.max(0.12, Math.min(0.88, ((x - p[0]) * vx + (y - p[1]) * vy) / (vx * vx + vy * vy || 1))), d = (p[0] + t * vx - x) ** 2 + (p[1] + t * vy - y) ** 2; if (d < bed) { bed = d; be = e; } } if (be) return { e: be, dir: be.d, t: tr(be.t) };
+    for (const f of vis.reverse()) if (inPoly(f.v.map(p => cubeProj(p, b)), x, y)) return { f, dir: f.d, t: tr('Vista ') + tr(f.t).toLowerCase() }; return null;
+  }
+  { const cv = $('vcube'); cv.onpointerdown = ev => { cv.setPointerCapture(ev.pointerId); VP.pushHist(); CUBE.drag = { x: ev.clientX, y: ev.clientY, m: 0 }; };
+    cv.onpointermove = ev => { const d = CUBE.drag; if (d) { const dx = ev.clientX - d.x, dy = ev.clientY - d.y; d.x = ev.clientX; d.y = ev.clientY; d.m += Math.abs(dx) + Math.abs(dy); if (d.m > 3) { CUBE.hover = null; VP.nav('orbit', dx * 1.6, dy * 1.6); } return; } CUBE.hover = cubeRegion(ev); cv.style.cursor = CUBE.hover ? 'pointer' : 'grab'; cv.title = CUBE.hover ? CUBE.hover.t : tr('Arrossega per girar'); drawCube(); };
+    cv.onpointerup = ev => { const d = CUBE.drag; CUBE.drag = null; if (d && d.m <= 3) { const r = cubeRegion(ev); if (r) goDirKeep(r.dir); } }; cv.onpointerleave = () => { if (!CUBE.drag) { CUBE.hover = null; drawCube(); } };
+    const turn = (a, p) => VP.animate({ theta: CAM.theta + a, ...(p ? { phi: Math.min(Math.PI - 0.05, Math.max(0.05, CAM.phi + p)) } : {}) }); $('vcU').onclick = () => turn(0, -Math.PI / 4); $('vcD').onclick = () => turn(0, Math.PI / 4); $('vcL').onclick = () => turn(-Math.PI / 2); $('vcR').onclick = () => turn(Math.PI / 2); }
+  const sv = (d, vb = 24, sw = 1.6) => `<svg viewBox="0 0 ${vb} ${vb}" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  { const tri = (pos, d) => `<svg class="tri" style="${pos}" viewBox="0 0 8 8" aria-hidden="true"><path d="${d}"/></svg>`, cell = (a, c, i, l) => `<button class="nv-c ${c}" data-a="${a}" title="${l}" aria-label="${l}">${i}</button>`, sec = t => `<div class="nv-sec">${t}</div>`, proj = (k, i) => `<button class="nv-o h" data-a="${k}">${i}${tr(PN[k])}</button>`;
+    onLang(() => { $('navPanel').innerHTML = sec(tr('Vistes ortogonals')) + '<div class="nv-cross">' + cell('prev', 'ut', sv('<path d="M4 9h10a5 5 0 0 1 0 10h-3M4 9l4-4M4 9l4 4"/>'), tr('Vista anterior')) + cell('N', '', tri('bottom:5px', 'M4 7L1 2h6z') + 'N', tr('Alçat nord')) + cell('home', 'ut', sv('<path d="M4 11l8-7 8 7M6 10v10h12V10M10 20v-5h4v5"/>'), tr('Vista inicial')) + cell('O', '', tri('right:6px', 'M7 4L2 1v6z') + tr('O'), tr('Alçat oest')) + cell('PL', '', 'PL', tr('Planta')) + cell('E', '', tri('left:6px', 'M1 4l5-3v6z') + 'E', tr('Alçat est')) + cell('fit', 'ut', sv('<path d="M4 20L20 4M14 4h6v6M10 20H4v-6"/>'), tr('Ajusta a la finestra')) + cell('S', '', tri('top:5px', 'M4 1l3 5H1z') + 'S', tr('Alçat sud')) + cell('sec', 'ut', sv('<path d="M4 8l8-4 8 4v8l-8 4-8-4z" stroke-dasharray="2.5 2"/><path d="M4 8l8 4 8-4M12 12v8"/>'), tr('Caixa de secció')) + '</div>' +
+      sec(tr('Projecció')) + '<div class="nv-row2">' + proj('axo', sv('<path d="M13 3l9 5v10l-9 5-9-5V8zM4 8l9 5 9-5M13 13v10"/>', 26)) + proj('conic', sv('<path d="M3 5h20v16H3zM9 9h8v8H9zM3 5l6 4M23 5l-6 4M3 21l6-4M23 21l-6-4"/>', 26)) + proj('cav', sv('<path d="M3 10h12v12H3zM9 4h12v12M3 10l6-6M15 10l6-6M15 22l6-6"/>', 26)) + proj('mil', sv('<path d="M4 13l9-4 9 4-9 4zM4 13v5l9 4 9-4v-5M13 17v5"/>', 26)) + '</div>' +
+      sec(tr('Punt de vista axonomètric')) + '<div class="nv-row4">' + Object.keys(AXO).map(k => tr`<button class="nv-o v" data-a="${k}" title="Des del ${tr(AXO[k][2])}" aria-label="Axonometria des del ${tr(AXO[k][2])}">${sv(`<rect x="4" y="4" width="16" height="16" rx="1"/><circle cx="${AXO[k][0] < 0 ? 4 : 20}" cy="${AXO[k][1] < 0 ? 20 : 4}" r="3" fill="currentColor" stroke="none"/>`, 24, 1.4)}<span>${tr(k)}</span></button>`).join('') + '</div>' +
+      sec(tr('Fons')) + '<div class="nv-row4">' + Object.keys(BGS).map(k => tr`<button class="nv-bg" data-a="bg-${k}" title="${tr(BGS[k][0])}" aria-label="Fons ${tr(BGS[k][0]).toLowerCase()}" style="background:${BGS[k][1]}"></button>`).join('') + '</div>'; });
+    $('navPanel').onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; act(b.dataset.a); }; $('navBtn').onclick = () => { const p = $('navPanel'); p.hidden = !p.hidden; $('navBtn').setAttribute('aria-expanded', String(!p.hidden)); syncAll(); }; }
+  const home = () => { CAM.proj = 'axo'; fitAll({ theta: -Math.PI / 3, phi: 1.05 }); };
+  function act(a) { if (NAV[a]) goDir(NAV[a]); else if (AXO[a]) { CAM.proj = 'axo'; goDir(axoDir(a)); } else if (PN[a]) setProj(a); else if (a.startsWith('bg-')) setBg(a.slice(3)); else if (a === 'prev') { if (!VP.prevView()) toast(tr('No hi ha cap vista anterior.')); } else if (a === 'fit') fitAll(); else if (a === 'home') home(); else if (a === 'sec') toggleSec(); syncAll(); }
+  function navOn(a) { const d = VP.camDir(), same = k => V.dot(d, V.norm(k)) > 0.9995; return NAV[a] ? same(NAV[a]) : AXO[a] ? CAM.proj === 'axo' && same(axoDir(a)) : PN[a] ? CAM.proj === a : a === 'sec' ? S.box.on : a === 'bg-' + S.bg; }
+
+  /* ---------- perfil d'alçades: l'histograma del núvol és el control de la llesca ---------- */
+  const PR = { drag: null, hover: null }, pY = (z, h) => { const [a, b] = VP.st.zr; return h - 12 - (z - a) / (b - a) * (h - 24); }, pZ = (y, h) => { const [a, b] = VP.st.zr; return a + (h - 12 - y) / (h - 24) * (b - a); };
+  const RAMP = [[56, 61, 158], [26, 143, 189], [77, 194, 128], [237, 209, 66], [230, 92, 61]], ramp = t => { t = Math.max(0, Math.min(0.9999, t)) * 4; const i = Math.floor(t), f = t - i; return `rgb(${RAMP[i].map((v, k) => Math.round(v + (RAMP[i + 1][k] - v) * f))})`; };
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  function drawProf() {
+    const cv = $('profC'); if ($('prof').hidden || !S.bounds) return; const w = cv.clientWidth, h = cv.clientHeight; if (w < 2 || h < 30) return; cv.width = w * 2; cv.height = h * 2; const g = cv.getContext('2d'); g.setTransform(2, 0, 0, 2, 0, 0);
+    const H = sumHist(), [z0, z1] = VP.st.zr, X = 50, bw = w - X - 8, rows = Math.floor(h - 24), val = new Float64Array(rows); let mx = 1; for (let i = 0; i < rows; i++) { const a = idx(pZ(12 + i + 1, h)), b = Math.max(a, idx(pZ(12 + i, h))); let s = 0; for (let k = a; k <= b; k++) s += H[k]; val[i] = s / (b - a + 1); mx = Math.max(mx, val[i]); }
+    const lo = S.slice.z - S.slice.t / 2, hi = S.slice.z + S.slice.t / 2, dim = css('--dim'), acc = css('--accent'), alt = VP.st.mode === 'alt';
+    if (S.slice.on) { g.fillStyle = css('--sel'); g.fillRect(X, pY(hi, h), w - X, Math.max(2, pY(lo, h) - pY(hi, h))); }
+    for (let i = 0; i < rows; i++) { const z = pZ(12.5 + i, h), inS = S.slice.on && z >= lo && z <= hi; g.fillStyle = alt ? ramp((z - z0) / (z1 - z0)) : inS ? acc : dim; g.globalAlpha = S.slice.on && !inS ? 0.38 : 0.85; g.fillRect(X, 12 + i, Math.max(0.6, Math.sqrt(val[i] / mx) * bw), 1.02); } g.globalAlpha = 1;
+    g.font = '10.5px ' + css('--mono'); g.textAlign = 'right'; g.textBaseline = 'middle'; const step = [0.1, 0.25, 0.5, 1, 2, 5, 10, 25, 50].find(s => s / (z1 - z0) * (h - 24) > 34) || 100; g.strokeStyle = css('--line'); g.lineWidth = 1; g.beginPath(); g.moveTo(X - 0.5, 8); g.lineTo(X - 0.5, h - 8); g.stroke();
+    const yS = pY(S.slice.z, h); for (let z = Math.ceil(z0 / step) * step; z <= z1 + 1e-9; z += step) { const y = pY(z, h); g.strokeStyle = dim; g.beginPath(); g.moveTo(X - 5, y); g.lineTo(X, y); g.stroke(); if (S.slice.on && Math.abs(y - yS) < 13) continue; g.fillStyle = dim; g.fillText(fmt(z + S.origin[2], step < 1 ? 2 : 1), X - 8, y); }
+    if (S.floor != null) { const y = pY(S.floor, h); g.fillStyle = css('--txt'); g.textAlign = 'right'; g.font = '11px ' + css('--sans'); g.fillText(tr('terra'), w - 6, y - 14); }
+    if (S.slice.on) { g.strokeStyle = acc; g.lineWidth = 1.5; for (const z of [lo, hi]) { g.beginPath(); g.moveTo(X, pY(z, h)); g.lineTo(w, pY(z, h)); g.stroke(); } g.fillStyle = acc; g.beginPath(); g.roundRect(3, yS - 9, X - 7, 18, 4); g.fill(); g.fillStyle = css('--accent-ink'); g.textAlign = 'right'; g.font = '600 11px ' + css('--mono'); g.fillText(fmt(S.slice.z + S.origin[2]), X - 8, yS + 0.5); }
+  }
+  function foldProf(f) { S.fold = f ?? !S.fold; store.set('fold', S.fold); $('prof').classList.toggle('fold', S.fold); const b = $('slFold'); b.title = S.fold ? tr('Desplega') : tr('Plega'); b.setAttribute('aria-expanded', String(!S.fold)); layout(); syncSlice(); }
+  function setSlice(o) { Object.assign(S.slice, o, { set: true }); S.slice.t = Math.max(0.01, S.slice.t); if (S.bounds) S.slice.z = Math.max(S.bounds.min[2], Math.min(S.bounds.max[2], S.slice.z)); applyCuts(); syncSlice(); }
+  function syncSlice() { const on = S.slice.on, b = $('slOn'); $('slV').textContent = S.fold ? fmt(S.slice.z + S.origin[2]) + ' m' : ''; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); if (document.activeElement !== $('slZ')) $('slZ').value = fmt(S.slice.z + S.origin[2]); if (document.activeElement !== $('slT')) $('slT').value = fmt(S.slice.t); const c = $('profC'); c.setAttribute('aria-valuenow', S.slice.z.toFixed(2)); c.setAttribute('aria-valuetext', fmt(S.slice.z + S.origin[2]) + tr(' metres')); if (S.bounds) { c.setAttribute('aria-valuemin', S.bounds.min[2].toFixed(2)); c.setAttribute('aria-valuemax', S.bounds.max[2].toFixed(2)); } drawProf(); syncRail(); }
+  { const c = $('profC'), at = ev => { const r = c.getBoundingClientRect(); return [ev.clientY - r.top, r.height]; }, zone = (y, h) => { if (!S.slice.on) return 'new'; const a = pY(S.slice.z + S.slice.t / 2, h), b = pY(S.slice.z - S.slice.t / 2, h); const e = Math.min(5, (b - a) / 4); /* vores: 7 px per fora i un xic per dins; el centre sempre mou */ return y > a - 7 && y < a + e ? 'hi' : y < b + 7 && y > b - e ? 'lo' : y >= a && y <= b ? 'mid' : 'new'; };
+    c.onpointerdown = ev => { const [y, h] = at(ev); c.setPointerCapture(ev.pointerId); const k = zone(y, h); if (k === 'new') setSlice({ on: true, z: pZ(y, h) }); PR.drag = { k: k === 'new' ? 'mid' : k, dz: k === 'mid' ? S.slice.z - pZ(y, h) : 0 }; };
+    c.onpointermove = ev => { const [y, h] = at(ev), d = PR.drag; if (!d) { const k = zone(y, h); c.style.cursor = k === 'hi' || k === 'lo' ? 'ns-resize' : k === 'mid' ? 'grab' : 'pointer'; return; } const z = pZ(y, h); if (d.k === 'mid') setSlice({ z: z + d.dz }); else { const fix = d.k === 'hi' ? S.slice.z - S.slice.t / 2 : S.slice.z + S.slice.t / 2, t = Math.max(0.01, d.k === 'hi' ? z - fix : fix - z); setSlice({ t, z: d.k === 'hi' ? fix + t / 2 : fix - t / 2 }); } };
+    c.onpointerup = c.onpointercancel = () => { PR.drag = null; }; c.onkeydown = ev => { const s = ev.shiftKey ? 0.1 : 0.01, k = { ArrowUp: s, ArrowDown: -s, PageUp: 0.5, PageDown: -0.5 }[ev.key]; if (k) { ev.preventDefault(); ev.stopPropagation(); setSlice({ on: true, z: S.slice.z + k }); } };
+    $('slOn').onclick = () => setSlice({ on: !S.slice.on }); const inp = (id, f) => { $(id).onchange = () => { const v = parseNum($(id).value); if (v == null) toast(tr('Escriu un nombre en metres, per exemple 1,20.')); else f(v); $(id).blur(); syncSlice(); }; }; inp('slZ', v => setSlice({ on: true, z: v - S.origin[2] })); inp('slT', v => setSlice({ on: true, t: Math.abs(v) }));
+    $('slFold').onclick = () => foldProf(); $('slPlan').onclick = () => slicePlan(); new ResizeObserver(drawProf).observe(c); }
+  function slicePlan() { if (!S.bounds) return; setSlice({ on: true }); CAM.proj = 'axo'; VP.fit(sliceBounds(), { theta: -Math.PI / 2, phi: 0.0005 }); syncAll(); }
+  function sliceBounds() { const X = [], Y = [], z = S.slice.z, t = Math.max(S.slice.t / 2, 0.05); for (const it of loaded()) if (it.scan.visible) { const cs = Math.cos(it.a), sn = Math.sin(it.a), o = it.t; for (const s of it.samp) for (let i = 0; i < s.length; i += 3) if (Math.abs(s[i + 2] + o[2] - z) <= t) { X.push(s[i] * cs - s[i + 1] * sn + o[0]); Y.push(s[i] * sn + s[i + 1] * cs + o[1]); } } if (X.length < 20) return S.bounds; const q = a => { a.sort((m, n) => m - n); return [a[Math.floor(a.length * 0.005)], a[Math.floor(a.length * 0.995)]]; }, x = q(X), y = q(Y); return { min: [x[0], y[0], z], max: [x[1], y[1], z] }; }
+
+  /* ---------- finestra de la caixa de secció ---------- */
+  function toggleSec(f) { const w = $('wSec'), show = f ?? w.hidden; w.hidden = !show; if (show && S.bounds && !S.box.on) { S.box.on = true; applyCuts(); } syncSec(); syncRail(); }
+  function syncSec() {
+    if ($('wSec').hidden || !S.bounds) return; const c = S.box, a = boxAbs(); $('wSec').classList.toggle('dis', !c.on); $('sbOn').classList.toggle('on', c.on); $('sbOn').setAttribute('aria-checked', String(c.on));
+    document.querySelectorAll('#wSec input[data-k]').forEach(i => { i.value = c[i.dataset.k]; }); const fill = (id, lo, hi) => { $(id).style.left = `calc(8px + (100% - 16px) * ${lo})`; $(id).style.width = `calc((100% - 16px) * ${hi - lo})`; }; fill('fiZ', c.z0, c.z1); fill('fiX', c.x0, c.x1); fill('fiY', c.y0, c.y1); fill('fiR', 0, c.rot / 180);
+    $('sbZ1').textContent = fmt(a.hi[2] + S.origin[2]); $('sbZ0').textContent = fmt(a.lo[2] + S.origin[2]); $('sbR').textContent = fmt(c.rot, 1) + '°'; $('sbX').textContent = fmt(a.hi[0] - a.lo[0]) + ' m'; $('sbY').textContent = fmt(a.hi[1] - a.lo[1]) + ' m';
+    const cv = $('sbPlan'), g = cv.getContext('2d'), W = 220, H = 176; g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, W, H); const B = S.bounds, cr = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([i, j]) => { const u = i ? a.hi[0] : a.lo[0], w = j ? a.hi[1] : a.lo[1]; return [a.F.u[0] * u + a.F.w[0] * w, a.F.u[1] * u + a.F.w[1] * w]; });
+    const cx = (B.min[0] + B.max[0]) / 2, cy = (B.min[1] + B.max[1]) / 2, sc = Math.min(...[...cr, B.min, B.max].map(q => Math.min((W / 2 - 8) / Math.max(1e-6, Math.abs(q[0] - cx)), (H / 2 - 8) / Math.max(1e-6, Math.abs(q[1] - cy))))), P = q => [W / 2 + (q[0] - cx) * sc, H / 2 - (q[1] - cy) * sc], items = loaded().filter(i => i.scan.visible), total = items.reduce((s, i) => s + i.samp.reduce((q, x) => q + x.length / 3, 0), 0) || 1, st = Math.max(1, Math.ceil(total / 30000));
+    const co = Math.cos(a.F.r), si = Math.sin(a.F.r); for (const it of items) for (const s of it.samp) for (let i = 0; i < s.length; i += 3 * st) { const [x, y, z] = tf(it, [s[i], s[i + 1], s[i + 2]]); if (z < S.floor + 0.3 || z > S.floor + 2.2) continue; const u = x * co + y * si, w = -x * si + y * co, on = u >= a.lo[0] && u <= a.hi[0] && w >= a.lo[1] && w <= a.hi[1]; const q = P([x, y]); g.fillStyle = on ? 'rgba(214,251,65,.5)' : 'rgba(120,130,142,.4)'; g.fillRect(q[0], q[1], 1, 1); }
+    g.beginPath(); cr.forEach((q, i) => i ? g.lineTo(...P(q)) : g.moveTo(...P(q))); g.closePath(); g.setLineDash([4, 3]); g.strokeStyle = '#D6FB41'; g.lineWidth = 1.2; g.stroke(); g.setLineDash([]);
+  }
+  document.querySelectorAll('#wSec input[data-k]').forEach(i => { i.oninput = () => { const c = S.box, k = i.dataset.k; let v = +i.value; if (k !== 'rot') { const o = k[0] + (k[1] === '0' ? '1' : '0'); v = k[1] === '0' ? Math.min(v, c[o] - 0.004) : Math.max(v, c[o] + 0.004); } c[k] = v; c.on = true; applyCuts(); syncSec(); syncRail(); }; });
+  $('sbOn').onclick = () => { S.box.on = !S.box.on; applyCuts(); syncSec(); syncRail(); }; const resetBox = () => { Object.assign(S.box, { x0: 0, x1: 1, y0: 0, y1: 1, z0: 0, z1: 1, rot: 0 }); applyCuts(); syncSec(); }; $('sbRs').onclick = resetBox;
+
+  /* ---------- anotacions sobre el llenç: caixa i mesures ---------- */
+  function drawOver(cv, w, h, d, clear = true) {
+    if (clear && (cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d))) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); } const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); if (clear) g.clearRect(0, 0, w, h);
+    const line = (a, b) => { const s = VP.segment(a, b); if (!s) return; g.beginPath(); g.moveTo(...s[0]); g.lineTo(...s[1]); g.stroke(); }, light = S.bg === 'white' || S.bg === 'sky';
+    if (S.box.on && S.bounds) { const a = boxAbs(), P = (i, j, k) => { const u = i ? a.hi[0] : a.lo[0], v = j ? a.hi[1] : a.lo[1]; return [a.F.u[0] * u + a.F.w[0] * v, a.F.u[1] * u + a.F.w[1] * v, k ? a.hi[2] : a.lo[2]]; }; g.strokeStyle = light ? '#4F6E00' : '#D6FB41'; g.globalAlpha = 0.75; g.lineWidth = 1; g.setLineDash([5, 4]); for (const [i, j] of [[0, 0], [0, 1], [1, 0], [1, 1]]) { line(P(0, i, j), P(1, i, j)); line(P(i, 0, j), P(i, 1, j)); line(P(i, j, 0), P(i, j, 1)); } g.setLineDash([]); g.globalAlpha = 1; }
+    const dot = p => { const q = VP.project(p); if (q[2] <= 0.02) return null; g.fillStyle = '#FF2DCB'; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(q[0], q[1], 4.5, 0, 7); g.fill(); g.stroke(); return q; };
+    for (const m of S.meas) { g.strokeStyle = '#fff'; g.lineWidth = 4; g.globalAlpha = 0.6; line(m.a, m.b); g.globalAlpha = 1; g.strokeStyle = '#D0109F'; g.lineWidth = 2; line(m.a, m.b); const p = dot(m.a), q = dot(m.b); if (!p || !q) continue; const t = fmt(V.dist(m.a, m.b), 3) + ' m'; g.font = '600 13px ' + css('--sans'); const tw = g.measureText(t).width + 14, x = (p[0] + q[0]) / 2, y = (p[1] + q[1]) / 2; g.fillStyle = '#fff'; g.strokeStyle = '#D0109F'; g.lineWidth = 1.2; g.beginPath(); g.roundRect(x - tw / 2, y - 11, tw, 22, 5); g.fill(); g.stroke(); g.fillStyle = '#7A0A5E'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x, y + 0.5); }
+    if (S.mFrom) dot(S.mFrom); if (AL) alDraw(g, line);
+    if (S.demo && S.demo.s.visible && S.demo.s.reveal > 0.98) S.demo.tips.forEach((t, i) => { const q = VP.project(V.add(t, S.demo.s.off)); const cb = cubeBasis(), E = V.add(HO, V.mul(HAX[i].d, HAX[i].p + 0.25)); if (q[2] <= 0.02 || covers(E, cubeProj(E, cb), cb)) return; /* tapada per la casa, com a la caseta de vistes */ g.fillStyle = 'rgba(27,29,33,.88)'; g.beginPath(); g.arc(q[0], q[1], 8, 0, 7); g.fill(); g.fillStyle = AXC[i]; g.font = '700 11px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('XYZ'[i], q[0], q[1] + 0.5); });
+  }
+
+  /* ---------- eines ---------- */
+  const I = { nav: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>', measure: '<path d="M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2"/>', center: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>', slice: '<path d="M4 6l8-3 8 3-8 3zM4 18l8 3 8-3"/><path d="M3 12l9-3.4L21 12l-9 3.4z" fill="currentColor" fill-opacity=".25"/>', box: '<path d="M4 8l8-4 8 4v8l-8 4-8-4z" stroke-dasharray="2.5 2"/><path d="M4 8l8 4 8-4M12 12v8"/>', fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><circle cx="12" cy="12" r="2.5"/>', folder: '<path d="M3 6h6l2 2h10v11H3z"/>', eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', cloud: '<path d="M5 7h.01M9 5h.01M14 6h.01M19 8h.01M4 12h.01M8.500 10h.01M12 11h.01M16 11h.01M20 13h.01M6 16h.01M10 15h.01M14 16h.01M18 17h.01M8 20h.01M13 20h.01" stroke-width="2.6"/>', help: '<circle cx="12" cy="12" r="9"/><path d="M9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.7.4-1 .8-1 1.700M12 17h.01"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>', moon: '<path d="M20 14.500A8.500 8.500 0 0 1 9.500 4 8.500 8.500 0 1 0 20 14.500z"/>' }, ic = k => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
+  const TOOLS = { nav: ['Navega', 'Arrossega per girar. Botó dret o Maj per desplaçar, roda per acostar, doble clic per centrar.'], measure: ['Mesura', 'Clica el primer punt.'], center: ['Centra', 'Clica un punt: la vista hi girarà al voltant.'], align: ['Alinea', ''] };
+  const hint = t => { $('stHint').textContent = t; };
+  function setTool(t) { if (t === 'align' && !AL) t = 'nav'; S.tool = t; S.mFrom = null; $('gl').className = t === 'nav' ? '' : 't-' + t; $('stTool').textContent = tr(TOOLS[t][0]); hint(tr(TOOLS[t][1])); VP.redraw(); syncRail(); }
+  onLang(() => { $('rail').innerHTML = [['folder', tr('Obre')], 0, ['nav', tr('Navega')], ['measure', tr('Mesura')], ['center', tr('Centra')], 0, ['slice', tr('Llesca')], ['box', tr('Secció')], 0, ['fit', tr('Ajusta')]].map(b => b ? `<button class="rb" data-t="${b[0]}"${b[0] === 'folder' ? tr(' title="Obre fitxers .e57. En pots triar més d’un amb Ctrl o Maj."') : ''}>${ic(b[0])}<span>${b[1]}</span></button>` : '<span class="rs"></span>').join(''); });
+  const needCloud = () => { if (loaded().length) return true; toast(tr('Primer obre un fitxer .e57.')); return false; };
+  $('rail').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; const t = b.dataset.t; if (TOOLS[t]) setTool(t); else if (t === 'folder') pickFiles(); else if (t === 'fit') fitAll(); else if (needCloud()) { if (t === 'slice') toggleSlice(); else toggleSec(); } };
+  function toggleSlice() { if (!needCloud()) return; if (!S.show.prof) { S.show.prof = true; $('prof').hidden = false; } setSlice({ on: !S.slice.on }); }
+  function syncRail() { document.querySelectorAll('#rail [data-t]').forEach(b => { const t = b.dataset.t, on = t === S.tool || (t === 'slice' && S.slice.on) || (t === 'box' && S.box.on); b.classList.toggle('on', on); if (t !== 'fit' && t !== 'folder') b.setAttribute('aria-pressed', String(on)); }); }
+  const idOf = scan => (S.items.find(i => i.scan === scan) || {}).id;
+  function clickAt(mx, my, t) {
+    const h = VP.pick(mx, my); if (!h) { hint(tr('Aquí no hi ha cap punt. Prova-ho més a prop o amb punts més grossos.')); return; }
+    if (t === 'center') { VP.animate({ target: h.p }); hint(tr('Centrat a ') + ['X', 'Y', 'Z'].map((k, i) => k + ' ' + fmt(h.p[i] + S.origin[i])).join('   ')); return; }
+    if (t === 'align') { alClick(h); return; }
+    if (!S.mFrom) { S.mFrom = h.p; S.mId = idOf(h.scan); hint(tr('Clica el segon punt. Esc per cancel·lar.')); } else { const a = S.mFrom, b = h.p, D = V.sub(b, a); S.meas.push({ a, b, ia: S.mId, ib: idOf(h.scan) }); S.mFrom = null; hint(tr`Distància ${fmt(V.len(D), 3)} m, en horitzontal ${fmt(Math.hypot(D[0], D[1]), 3)} m, desnivell ${fmt(D[2], 3)} m`); } VP.redraw();
+  }
+
+  /* ---------- ratolí i tacte ---------- */
+  const gl = $('gl'), ptr = new Map(); let gst = null; const pos = ev => { const r = gl.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
+  gl.addEventListener('pointerdown', ev => { closeMenus(); gl.focus({ preventScroll: true }); gl.setPointerCapture(ev.pointerId); const [x, y] = pos(ev); ptr.set(ev.pointerId, [x, y]); VP.pushHist(); if (ptr.size === 1) gst = { mode: ev.button === 2 || (ev.button === 0 && ev.shiftKey) || (ev.button === 1 && ev.shiftKey) ? 'pan' : 'orbit', x, y, m: 0, btn: ev.button }; else { const p = [...ptr.values()]; gst = { mode: 'pinch', m: 99, d: V.dist([...p[0], 0], [...p[1], 0]), x: (p[0][0] + p[1][0]) / 2, y: (p[0][1] + p[1][1]) / 2 }; } if (ev.button === 1) ev.preventDefault(); });
+  gl.addEventListener('pointermove', ev => { if (!ptr.has(ev.pointerId) || !gst) return; const [x, y] = pos(ev); ptr.set(ev.pointerId, [x, y]); if (gst.mode === 'pinch') { const p = [...ptr.values()]; if (p.length < 2) return; const d = V.dist([...p[0], 0], [...p[1], 0]), cx = (p[0][0] + p[1][0]) / 2, cy = (p[0][1] + p[1][1]) / 2; VP.nav('pan', cx - gst.x, cy - gst.y); if (d > 5 && gst.d > 5) VP.zoom(gst.d / d, cx, cy); Object.assign(gst, { d, x: cx, y: cy }); return; } const dx = x - gst.x, dy = y - gst.y; gst.m += Math.abs(dx) + Math.abs(dy); if (gst.m < 4) return; gl.classList.add('drag'); gst.x = x; gst.y = y; VP.nav(gst.mode, dx, dy); });
+  const up = ev => { if (!ptr.delete(ev.pointerId)) return; const g = gst; gl.classList.remove('drag'); if (ptr.size) { const p = [...ptr.values()][0]; gst = { mode: 'orbit', x: p[0], y: p[1], m: 99 }; return; } gst = null; if (ev.type === 'pointerup' && g && g.m < 4 && g.btn === 0 && S.tool !== 'nav') clickAt(...pos(ev), S.tool); };
+  gl.addEventListener('pointerup', up); gl.addEventListener('pointercancel', up); gl.addEventListener('contextmenu', ev => ev.preventDefault());
+  gl.addEventListener('dblclick', ev => { if (S.tool === 'nav') clickAt(...pos(ev), 'center'); });
+  gl.addEventListener('wheel', ev => { ev.preventDefault(); const k = ev.deltaMode === 1 ? 30 : ev.deltaMode === 2 ? 400 : 1; VP.zoom(Math.exp(Math.max(-240, Math.min(240, ev.deltaY * k)) * 0.0015), ...pos(ev)); }, { passive: false });
+  addEventListener('resize', () => { VP.resize(); layout(); });
+
+  /* ---------- finestra d'escanejos ---------- */
+  function renderScans() {
+    VP.st.loading = busy(); const L = $('scList'); L.innerHTML = ''; for (const it of S.items) {
+      const r = el('div', 'sr' + (it.state === 'err' || it.state === 'lost' ? ' err' : '') + (it.scan && !it.scan.visible ? ' off' : '')); it.row = r;
+      if (!it.scan) r.innerHTML = '<span></span><span></span>'; else { const e = el('input'); e.type = 'checkbox'; e.checked = it.scan.visible; e.title = tr('Mostra o amaga'); e.setAttribute('aria-label', tr('Mostra ') + it.name); e.onchange = () => { it.scan.visible = e.checked; rebound(); renderScans(); }; const c = el('input', 'sw'); c.type = 'color'; c.value = it.hex; c.title = tr('Color de l’escaneig'); c.setAttribute('aria-label', tr('Color de ') + it.name); c.oninput = () => { it.hex = c.value; it.scan.color = hex(c.value); VP.st.mode === 'scan' ? VP.redraw() : setCol('scan'); }; r.append(e, c); }
+      const n = el('span', 'nm', esc(it.name)); n.title = [it.name, it.meta && it.meta.description, it.meta && it.meta.sensor].filter(Boolean).join('\n'); r.append(n); const m = el('button', 'xb', '<svg class="ic" viewBox="0 0 24 24"><path d="M12 5h.01M12 12h.01M12 19h.01" stroke-width="3"/></svg>'); m.title = tr('Més accions'); m.setAttribute('aria-label', tr('Accions de ') + it.name); m.onclick = e => { e.stopPropagation(); scanMenu(it, m); };
+      const hv = el('button', 'xb hv', '½'); hv.title = tr('Redueix a la meitat els punts d’aquest escaneig. El fitxer no es toca.'); hv.setAttribute('aria-label', tr('Redueix a la meitat els punts de ') + it.name); hv.disabled = !it.scan || !canHalve(it); hv.onclick = () => halve(it); r.append(it.scan ? hv : el('span'), m);
+      if (it.state === 'wait') { r.append(el('span'), el('span'), el('span', 'pg', `<i style="width:${it.p * 100}%"></i>`)); r.children[5].style.gridColumn = '1'; } else { const i = el('span', 'in', it.state === 'lost' ? tr('No trobat') : it.state === 'err' ? tr('No s’ha pogut llegir: ') + esc(trE(it.err)) + '.' : tr`${fmtN(it.scan.n)} de ${fmtN(it.meta.count)} punts${it.half ? tr(', reduït a ') + frac(it.half) : ''}${moved(it) ? tr(', reubicat') : ''}`); r.append(i); }
+      L.append(r);
+    }
+    { const s = S.demo.s, r = el('div', 'sr dm' + (s.visible ? '' : ' off')), e = el('input'); e.type = 'checkbox'; e.id = 'demoCk'; e.checked = s.visible; e.setAttribute('aria-label', tr('Mostra la caseta de mostra i els eixos')); e.onchange = () => setDemo(e.checked); r.append(e, el('span', 'ax3', '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 11V1" stroke="#5B8BF0"/><path d="M5 11l10 3" stroke="#DB3B3B"/><path d="M5 11l7-7" stroke="#3AA23A"/></svg>'), el('span', 'nm', tr('Caseta de mostra'))); const m = el('button', 'xb', ic('fit')); m.title = tr('Ajusta la vista a la caseta'); m.setAttribute('aria-label', m.title); m.onclick = () => { if (!s.visible) { s.visible = true; renderScans(); } VP.fit(demoBox()); }; r.append(el('span'), m, el('span', 'in', tr('Amb els eixos X, Y i Z'))); L.append(r); }
+    const ok = loaded(), shown = ok.reduce((a, i) => a + i.scan.n, 0), tot = ok.reduce((a, i) => a + i.meta.count, 0), w = share(), more = ok.some(i => w(i) > i.q * 1.05), room = S.budget - ok.reduce((a, i) => a + i.q, 0); { const n = lost().length; $('lostBox').hidden = !n; $('lostN').textContent = n === 1 ? tr('Falta 1 fitxer de la federació.') : tr`Falten ${n} fitxers de la federació.`; $('lostDir').hidden = !window.showDirectoryPicker; document.title = (S.proj ? pName() + ' · ' : '') + 'guaitaNuvol v' + VER; } $('scT').textContent = S.proj ? `${pName()} (${S.items.length})` : !S.items.length ? tr('Escanejos') : S.items.length === 1 ? tr('1 escaneig') : S.items.length + tr(' escanejos'); $('reread').disabled = busy() || !ok.length || (!more && !ok.some(i => w(i) < i.q * 0.95));
+    $('budN').textContent = busy() ? (S.local ? tr('Llegint en aquesta mateixa pàgina, perquè el navegador bloqueja la lectura en segon pla. Pot anar a batzegades.') : tr('Llegint… ja pots navegar.')) : !tot ? '' : room > S.budget * 0.02 && (more || ok.some(i => i.cap)) ? tr`Hi ha lloc per a ${fmtN(room)} de punts més. Obre altres escanejos${more ? tr(' o rellegeix per omplir-lo') : ''}.` : shown >= tot * 0.999 ? tr('Es mostren tots els punts dels fitxers.') : tr('Es mostra una mostra uniforme de cada fitxer.');
+    $('stPts').textContent = ok.length ? fmtN(VP.visibleN()) + tr(' punts a la vista') : ''; layout();
+  }
+  function scanMenu(it, at) {
+    const x = $('ctx'), add = (l, f) => { const b = el('button', 'mi', '<span class="lb">' + l + '</span>'); b.onclick = () => { x.hidden = true; f(); }; x.append(b); }; x.innerHTML = '';
+    if (it.scan && it.scan.n) { add(tr('Ajusta la vista a aquest escaneig'), () => VP.fit(it.lim)); add(tr('Mostra només aquest'), () => { S.items.forEach(i => { if (i.scan) i.scan.visible = i === it; }); rebound(); renderScans(); }); add(tr('Mostra’ls tots'), showAll); x.append(el('div', 'msep')); if (loaded().length > 1) { add(tr('Alinea…'), () => alStart(it)); x.append(el('div', 'msep')); } if (canHalve(it)) add(tr('Redueix-ne els punts a la meitat'), () => halve(it)); if (it.cap && it.state === 'ok') add(tr('Recupera els punts'), () => restore(it)); if (canHalve(it) || it.cap) x.append(el('div', 'msep')); }
+    if (it.state === 'lost') { add(tr('Localitza el fitxer…'), () => locate(it)); x.append(el('div', 'msep')); }
+    add(tr('Treu de la llista'), () => removeItem(it)); x.hidden = false; const r = at.getBoundingClientRect(), b = x.getBoundingClientRect(); x.style.left = Math.max(8, Math.min(innerWidth - b.width - 8, r.right - b.width)) + 'px'; x.style.top = Math.min(innerHeight - b.height - 8, r.bottom + 4) + 'px'; x.querySelector('button').focus();
+  }
+  const setAll = v => { S.items.forEach(i => { if (i.scan) i.scan.visible = v; }); rebound(); renderScans(); }, showAll = () => setAll(true);
+  onLang(() => { $('colSeg').innerHTML = Object.keys(COLS).map(k => `<button data-c="${k}">${tr(COLS[k])}</button>`).join(''); }); $('colSeg').onclick = e => { const b = e.target.closest('[data-c]'); if (b) setCol(b.dataset.c); };
+  const setSize = v => { VP.st.size = v; store.set('size', v); VP.redraw(); syncAll(); }; VP.st.size = store.get('size', 2); $('ptSize').oninput = e => setSize(+e.target.value);
+  const BUD = [3e6, 6e6, 12e6, 20e6, 40e6, 80e6]; onLang(() => { $('budget').innerHTML = BUD.map(b => tr`<option value="${b}">${b / 1e6} milions</option>`).join(''); }); const setBud = v => { S.budget = v; store.set('budget', v); renderScans(); syncAll(); }; $('budget').onchange = e => setBud(+e.target.value); $('reread').onclick = reread;
+
+  /* ---------- finestres: arrossega, plega, tanca ---------- */
+  document.querySelectorAll('.win').forEach(w => {
+    const h = w.querySelector('.wh'); let d = null; h.onpointerdown = ev => { if (ev.target.closest('button')) return; const r = w.getBoundingClientRect(); d = { x: ev.clientX - r.left, y: ev.clientY - r.top }; h.setPointerCapture(ev.pointerId); };
+    h.onpointermove = ev => { if (!d) return; w.classList.add('drag'); w.dataset.moved = '1'; const r = w.getBoundingClientRect(); Object.assign(w.style, { right: 'auto', bottom: 'auto', left: Math.max(60 - r.width, Math.min(innerWidth - 60, ev.clientX - d.x)) + 'px', top: Math.max(0, Math.min(innerHeight - 40, ev.clientY - d.y)) + 'px' }); layout(); }; h.onpointerup = h.onpointercancel = () => { d = null; w.classList.remove('drag'); };
+    w.querySelector('.clb').onclick = () => { w.hidden = true; layout(); syncAll(); }; const f = w.querySelector('.fdb'); if (f) f.onclick = () => { w.classList.toggle('fold'); };
+  });
+  function layout() { const w = $('wScans'), side = !w.hidden && !w.dataset.moved && innerWidth > 700; $('cubeBox').style.setProperty('--trayR', side ? '320px' : '10px'); const n = innerWidth > 700 && S.items.length ? [AL && innerWidth > 1150 && !$('wAli').dataset.moved ? 584 : $('prof').hidden || S.fold ? 78 : 244, side ? 310 : 0] : [0, 0]; if (n.join() !== VP.st.inset.join()) { VP.st.inset = n; VP.matrix(); } }
+
+  /* ---------- menús en cascada ---------- */
+  const sep = 0, MENUS = [
+    ['Fitxer', 'folder', () => [[tr('Obre fitxers o una federació…'), pickFiles, 'Ctrl+O'], { l: tr('Oberts fa poc'), sub: REC.list.length ? [...REC.list.map(r => [esc(r.name), () => recOpen(r), recDay(r.t)]), sep, [tr('Buida la llista'), recClear]] : [[tr('Encara no n’hi ha cap'), () => {}, '', true]] }, sep, [tr('Desa la federació'), () => saveProject(false), 'Ctrl+S', !hasScans()], [tr('Anomena i desa la federació…'), () => saveProject(true), tr('Ctrl+Maj+S'), !hasScans()], sep, [tr('Desa la vista en PNG'), () => shot(1), '', !S.bounds], [tr('Desa-la al doble de resolució'), () => shot(2), '', !S.bounds], sep, [tr('Treu tots els escanejos'), () => [...S.items].forEach(removeItem), '', !S.items.length]]],
+    ['Vista', 'eye', () => [[tr('Ajusta a la finestra'), () => fitAll(), 'F'], [tr('Vista anterior'), () => act('prev'), 'Z'], sep, [tr('Planta'), () => act('PL'), 'P', 0, navOn('PL')], { l: tr('Alçats'), sub: [['N', tr('Nord')], ['S', tr('Sud')], ['E', tr('Est')], ['O', tr('Oest')]].map(([k, l]) => [l, () => act(k), '', 0, navOn(k)]) }, { l: tr('Axonometria'), sub: Object.keys(AXO).map(k => [tr('Des del ') + tr(AXO[k][2]), () => act(k), '', 0, navOn(k)]) }, { l: tr('Projecció'), sub: Object.keys(PN).map(k => [tr(PN[k]), () => setProj(k), '', 0, CAM.proj === k]) }, sep, { l: tr('Fons'), sub: Object.keys(BGS).map(k => [tr(BGS[k][0]), () => setBg(k), '', 0, S.bg === k]) }, { l: tr('Mostra'), sub: [[tr('Escanejos'), () => { const w = $('wScans'); w.hidden = !w.hidden; layout(); }, '', 0, !$('wScans').hidden], [tr('Perfil d’alçades'), () => { S.show.prof = !S.show.prof; rebound(); }, '', !loaded().length, !$('prof').hidden], [tr('Perfil replegat'), () => foldProf(), '', $('prof').hidden, S.fold], [tr('Caseta de mostra i eixos'), () => setDemo(!S.demo.s.visible), '', 0, S.demo.s.visible], [tr('Caseta de vistes'), () => { S.show.cube = !S.show.cube; $('cubeBox').hidden = !S.show.cube; }, '', 0, S.show.cube]] }, { l: 'Idioma / Language', sub: [['Català', () => setLang('ca'), '', 0, LANG === 'ca'], ['English', () => setLang('en'), '', 0, LANG === 'en']] }, [tr('Tema ') + (theme() === 'dark' ? tr('clar') : tr('fosc')), flipTheme]]],
+    ['Núvol', 'cloud', () => [{ l: tr('Color'), sub: Object.keys(COLS).map(k => [tr(COLS[k]), () => setCol(k), '', 0, VP.st.mode === k]) }, { l: tr('Mida de punt'), sub: [1, 1.5, 2, 3, 4, 6, 8].map(v => [fmt(v, v % 1 ? 1 : 0) + ' px', () => setSize(v), '', 0, VP.st.size === v]) }, { l: tr('Límit de punts'), sub: BUD.map(v => [v / 1e6 + tr(' milions'), () => setBud(v), '', 0, S.budget === v]) }, [tr('Rellegeix amb el límit actual'), reread, '', $('reread').disabled], sep, [tr('Mostra tots els escanejos'), showAll, '', !loaded().length], [tr('Amaga tots els escanejos'), () => setAll(false), '', !loaded().length]]],
+    ['Secció', 'box', () => [[tr('Llesca horitzontal'), toggleSlice, 'L', !loaded().length, S.slice.on], [tr('Mira la llesca en planta'), slicePlan, '', !loaded().length], sep, [tr('Caixa de secció…'), () => toggleSec(true), 'B', !loaded().length, S.box.on], [tr('Restableix la caixa'), resetBox, '', !S.box.on], sep, [tr('Treu tots els talls'), () => { S.box.on = false; S.slice.on = false; applyCuts(); syncAll(); }, '', !S.box.on && !S.slice.on]]],
+    ['Eines', 'measure', () => [[tr('Navega'), () => setTool('nav'), 'N', 0, S.tool === 'nav'], [tr('Mesura entre dos punts'), () => setTool('measure'), 'M', 0, S.tool === 'measure'], [tr('Centra en un punt'), () => setTool('center'), 'C', 0, S.tool === 'center'], sep, { l: tr('Alinea un escaneig'), sub: loaded().length > 1 ? loaded().map(i => [esc(i.name), () => alStart(i), '', 0, !!AL && AL.it === i]) : [[tr('Calen dos escanejos oberts'), () => {}, '', true]] }, sep, [tr('Esborra l’última mesura'), () => { S.meas.pop(); VP.redraw(); }, '', !S.meas.length], [tr('Esborra totes les mesures'), () => { S.meas = []; VP.redraw(); }, '', !S.meas.length]]],
+    ['Ajuda', 'help', () => [[tr('Manual d’ús'), () => window.open(LANG === 'en' ? 'HLP_guaitaNuvol-help_EN.html' : 'HLP_guaitaNuvol-ajuda.html', '_blank', 'noopener')], [tr('Dreceres i navegació'), keysDlg, '?'], [tr('Quant a guaitaNuvol'), aboutDlg]]]];
+  function fillMenu(box, list) { box.innerHTML = ''; for (const m of list) { if (!m) { box.append(el('div', 'msep')); continue; } if (m.sub) { const w = el('div', 'mw'), b = el('button', 'mi', `<span class="ck"></span><span class="lb">${m.l}</span><span class="sc">›</span>`), s = el('div', 'sub'); b.onclick = e => { e.stopPropagation(); w.classList.toggle('open'); }; fillMenu(s, m.sub); w.append(b, s); box.append(w); continue; } const [l, f, k, dis, ck] = m, b = el('button', 'mi', `<span class="ck">${ck ? '✓' : ''}</span><span class="lb">${l}</span><span class="sc">${k || ''}</span>`); b.disabled = !!dis; b.onclick = () => { closeMenus(); f(); syncAll(); }; box.append(b); } }
+  function closeMenus() { document.querySelectorAll('.menu.open').forEach(m => { m.classList.remove('open'); m.firstChild.setAttribute('aria-expanded', 'false'); }); $('ctx').hidden = true; }
+  MENUS.forEach(([t, i, f]) => { const m = el('div', 'menu'), b = el('button', 'mbi', ic(i)), d = el('div', 'drop'); onLang(() => { b.title = tr(t); b.setAttribute('aria-label', tr(t)); }); b.setAttribute('aria-expanded', 'false'); const open = () => { closeMenus(); fillMenu(d, f()); d.prepend(el('div', 'mt', tr(t))); m.classList.add('open'); b.setAttribute('aria-expanded', 'true'); }; b.onclick = e => { e.stopPropagation(); m.classList.contains('open') ? closeMenus() : open(); }; b.onpointerenter = () => { if (document.querySelector('.menu.open') && !m.classList.contains('open')) open(); }; m.append(b, d); $('menubar').append(m); });
+  document.addEventListener('pointerdown', e => { if (!e.target.closest('.menu,#ctx')) closeMenus(); });
+
+  /* ---------- fitxers, captura, tema, diàlegs ---------- */
+  /* obre directament la finestra de fitxers; on es pot, a l'última carpeta d'E57 que s'ha fet servir */
+  async function pickFiles() {
+    if (!window.showOpenFilePicker) { $('file').click(); return; }
+    let h; try { h = await window.showOpenFilePicker({ id: 'guaitaNuvol-e57', multiple: true, types: [{ description: tr('Núvols de punts E57 i federacions'), accept: { 'application/octet-stream': ['.e57'], 'application/json': ['.json'] } }] }); } catch (e) { if (e.name !== 'AbortError') $('file').click(); return; }
+    openFiles(await Promise.all(h.map(async x => { const f = await x.getFile(); REC.h.set(f, x); return f; })));
+  } $('file').onchange = e => { openFiles([...e.target.files]); e.target.value = ''; }; $('openBtn').onclick = $('heroBtn').onclick = pickFiles;
+  let dc = 0; const hasF = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files'); addEventListener('dragenter', e => { if (hasF(e)) { dc++; $('drop').hidden = false; } }); addEventListener('dragleave', e => { if (hasF(e) && --dc <= 0) { dc = 0; $('drop').hidden = true; } }); addEventListener('dragover', e => { if (hasF(e)) e.preventDefault(); }); addEventListener('drop', e => { if (!hasF(e)) return; e.preventDefault(); dc = 0; $('drop').hidden = true;
+    const files = [...e.dataTransfer.files], hs = [...e.dataTransfer.items].map(i => i.kind === 'file' && i.getAsFileSystemHandle ? i.getAsFileSystemHandle().catch(() => null) : null); /* s'han de demanar abans que acabi l'esdeveniment */
+    Promise.all(hs).then(l => { for (const f of files) { const h = l.find(x => x && x.kind === 'file' && x.name === f.name); if (h) REC.h.set(f, h); } openFiles(files); }); });
+  function shot(k) {
+    const out = document.createElement('canvas'), [w, h] = VP.size(); VP.snapshot(k, (cv, d) => { out.width = cv.width; out.height = cv.height; const g = out.getContext('2d'); if (S.bg === 'sky') { const q = g.createLinearGradient(0, 0, 0, out.height); q.addColorStop(0, '#7FB0E8'); q.addColorStop(1, '#F2F5F8'); g.fillStyle = q; } else g.fillStyle = BGS[S.bg][1]; g.fillRect(0, 0, out.width, out.height); g.drawImage(cv, 0, 0); drawOver(out, w, h, d, false); });
+    out.toBlob(b => { if (!b) { toast(tr('No s’ha pogut crear la imatge. Prova-ho sense doblar la resolució.')); return; } const n = (loaded().length === 1 ? loaded()[0].name : 'guaitaNuvol') + tr(' - vista.png'), a = el('a'); a.href = URL.createObjectURL(b); a.download = n; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast(tr`Imatge desada: ${n} (${out.width} × ${out.height} px)`); }, 'image/png');
+  } $('shotBtn').onclick = () => shot(1);
+  const theme = () => document.documentElement.dataset.theme || 'dark'; function setTheme(t) { document.documentElement.dataset.theme = t; $('themeBtn').innerHTML = ic(t === 'dark' ? 'sun' : 'moon'); $('themeBtn').title = tr('Tema ') + (t === 'dark' ? tr('clar') : tr('fosc')); $('themeBtn').setAttribute('aria-label', $('themeBtn').title); drawProf(); } function flipTheme() { const t = theme() === 'dark' ? 'light' : 'dark'; store.set('theme', t); setTheme(t); } $('themeBtn').onclick = flipTheme;
+  function dialog(h) { const d = $('dlg'); d.innerHTML = h + tr('<button class="btn acc" id="dlgX">Tanca</button>'); d.showModal(); $('dlgX').onclick = () => d.close(); }
+  const keysDlg = () => dialog(tr('<h2>Dreceres i navegació</h2><table>') + [[tr('Arrossega'), tr('Gira la vista')], [tr('Botó dret o Maj'), tr('Desplaça la vista')], [tr('Roda'), tr('Acosta cap al cursor')], [tr('Doble clic'), tr('Centra la vista en un punt')], ['Ctrl+O', tr('Obre fitxers; amb Ctrl o Maj en tries més d’un')], ['Ctrl+S', tr('Desa la federació; amb Maj, anomena i desa')], ['F', tr('Ajusta a la finestra')], ['P', tr('Planta')], ['Z', tr('Vista anterior')], ['N, M, C', tr('Navega, mesura, centra')], ['L', tr('Activa o desactiva la llesca')], ['B', tr('Caixa de secció')], [tr('Fletxes'), tr('Sobre el perfil, mouen la llesca 1 cm; amb Maj, 10 cm')], ['Esc', tr('Cancel·la la mesura o torna a navegar')], [tr('Tacte'), tr('Un dit gira; dos dits desplacen i acosten')]].map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('') + '</table>');
+  const aboutDlg = () => dialog(tr`<h2>guaitaNuvol ${VER}</h2><p>Visor de núvols de punts E57. Els fitxers es llegeixen al teu ordinador i no s’envien enlloc. De la llista de recents només se’n desa, en aquest navegador, el nom, la mida, la data i l’enllaç al fitxer original.</p><p>Els escanejos es col·loquen amb la posició que porten al fitxer. Si no comparteixen origen, els pots encaixar amb «Alinea» i desar-ne la posició en una federació .gnuvol.json, que no conté punts. Els E57 no es modifiquen mai.</p><p>La caseta de mostra va a mida real (5,2 × 7,2 m) i es posa al costat del núvol visible. La porta mira cap a −Y: és el sud només si el núvol està georeferenciat, per exemple en UTM.</p><p>Les mesures es prenen entre punts del núvol i depenen de la precisió de l’escaneig. No es comprova la suma de control (CRC) dels fitxers.</p><p>© 2026 SBS BiM Consulting, Jordi Subirós. Programari lliure amb llicència <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">AGPL-3.0-only</a>, sense cap garantia. No inclou biblioteques de tercers.</p>`); $('verTag').onclick = $('sbs').onclick = aboutDlg;
+  addEventListener('keydown', ev => {
+    if ($('dlg').open || /INPUT|SELECT|TEXTAREA/.test(ev.target.tagName) && ev.target.type !== 'range' && ev.target.type !== 'checkbox') return; const k = ev.key.toLowerCase(); if (ev.ctrlKey || ev.metaKey) { if (k === 'o') { ev.preventDefault(); pickFiles(); } else if (k === 's') { ev.preventDefault(); saveProject(ev.shiftKey); } else if (k === 'z' && AL) { ev.preventDefault(); alUndo(); } return; } if (ev.altKey) return;
+    if (k === 'escape') { if (document.querySelector('.menu.open') || !$('ctx').hidden) closeMenus(); else if (S.mFrom) setTool('measure'); else if (AL) { AL.cur = null; alView(AL.v === 'f' ? 'm' : AL.v); } else setTool('nav'); return; } const f = { f: () => fitAll(), p: () => act('PL'), z: () => act('prev'), n: () => setTool('nav'), m: () => setTool('measure'), c: () => setTool('center'), l: toggleSlice, b: () => { if (needCloud()) toggleSec(); }, '?': keysDlg }[k]; if (f) { ev.preventDefault(); f(); }
+  });
+
+  /* ---------- federació: fitxer .gnuvol.json amb la posició dels E57, sense punts ---------- */
+  const n6 = v => Math.round(v * 1e6) / 1e6, visOf = i => AL && AL.vis.has(i) ? AL.vis.get(i) : i.scan ? i.scan.visible : true, isProj = f => /\.json$/i.test(f.name), pName = () => S.proj.name.replace(/(\.gnuvol)?\.json$/i, '');
+  function projData() {
+    const O = S.origin, abs = p => p.map((v, k) => n6(v + O[k])), c = S.box, cuts = AL ? AL.cuts : [S.slice.on, c.on]; let sec = null;
+    if (S.boxWait) sec = { activa: S.boxWait.on, gir_graus: S.boxWait.rot, min: S.boxWait.min, max: S.boxWait.max };
+    else if (S.bounds && loaded().length && (cuts[1] || c.rot || c.x0 || c.y0 || c.z0 || c.x1 < 1 || c.y1 < 1 || c.z1 < 1)) { const b = boxAbs(); sec = { activa: cuts[1], gir_graus: c.rot, min: ['x0', 'y0', 'z0'].map((k, i) => c[k] <= 0 ? null : Math.round(b.lo[i] * 1e3) / 1e3), max: ['x1', 'y1', 'z1'].map((k, i) => c[k] >= 1 ? null : Math.round(b.hi[i] * 1e3) / 1e3) }; }
+    return {
+      format: 'guaitaNuvol', versio: 1, id: S.proj ? S.proj.id : null, desat: new Date().toISOString(), app: 'guaitaNuvol ' + VER, unitats: 'm',
+      nota: 'Federació de fitxers E57. No conté punts. Posició: món = Rz(gir_graus) · punt + translacio, amb Z amunt. llesca, seccio i vista són relatives a origen.',
+      origen: O, limit_punts: S.budget,
+      escanejos: S.items.filter(i => i.meta || i.pend).map(i => i.meta ? { fitxer: i.file.name, mida: i.file.size, guid: i.meta.guid, index: i.meta.index, punts: i.meta.count, nom: i.name, gir_graus: deg(i.a), translacio: i.T, color: i.hex, visible: visOf(i), ...(i.cap ? { reduit: { vegades: i.half, punts: i.cap } } : {}) } : i.pend),
+      color: VP.st.mode, mida_punt: VP.st.size, fons: S.bg, llesca: S.slice.set ? { activa: cuts[0], alcada: n6(S.slice.z), gruix: n6(S.slice.t) } : null, seccio: sec,
+      mesures: S.meas.map(m => ({ a: abs(m.a), b: abs(m.b), escanejos: [m.ia, m.ib].map(id => S.items.findIndex(i => i.id === id)) })),
+      vista: { projeccio: CAM.proj, theta: CAM.theta, phi: CAM.phi, distancia: CAM.dist, objectiu: CAM.target },
+    };
+  }
+  const projText = () => JSON.stringify(projData(), null, 1), sig = () => { const d = projData(); delete d.desat; delete d.vista; delete d.id; return JSON.stringify(d); };
+  const hasScans = () => S.items.some(i => i.meta || i.pend), unsaved = () => S.items.some(i => i.meta) && !!(S.proj || S.items.some(i => i.meta && moved(i))) && S.sig !== 'espera' && S.sig !== sig();
+  addEventListener('beforeunload', e => { if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });
+  const grant = async (h, mode) => !h.queryPermission || await h.queryPermission({ mode }) === 'granted' || await h.requestPermission({ mode }) === 'granted';
+  async function saveProject(as) {
+    if (!hasScans()) { toast(tr('Primer obre algun escaneig.')); return; }
+    const P = S.proj || { name: 'federacio.gnuvol.json', id: Math.random().toString(36).slice(2, 12), h: null }; let h = P.h, dl = false;
+    try {
+      if (h && !as) { if (!await grant(h, 'readwrite')) { toast(tr('Sense permís d’escriptura no es pot desar aquí. Fes servir «Anomena i desa».'), 6000); return; } }
+      else if (window.showSaveFilePicker) { try { h = await window.showSaveFilePicker({ id: 'guaitaNuvol-e57', suggestedName: P.name, types: [{ description: tr('Federació de guaitaNuvol'), accept: { 'application/json': ['.gnuvol.json'] } }] }); } catch (e) { if (e.name === 'AbortError') return; dl = true; } } else dl = true;
+      S.proj = P;
+      if (!dl) { P.h = h; P.name = h.name; const w = await h.createWritable(); await w.write(projText()); await w.close(); const f = await h.getFile(); REC.h.set(f, h); recAdd(f); }
+      else { const a = el('a'); a.href = URL.createObjectURL(new Blob([projText()], { type: 'application/json' })); a.download = P.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+      S.sig = sig(); if (S.dir) recDB('readwrite', s => s.put(S.dir, 'dir:' + P.id)).catch(() => {}); renderScans(); toast(tr`Federació desada: ${P.name}. Guarda-la al costat dels E57.`);
+    } catch (e) { toast(tr('No s’ha pogut desar: ') + e.message + tr('. Prova «Anomena i desa».'), 8000); }
+  }
+  const ask = (h, yes) => new Promise(res => { const d = $('dlg'); d.innerHTML = h + tr`<div style="display:flex;gap:8px"><button class="btn acc" id="dY">${yes}</button><button class="btn" id="dN">Cancel·la</button></div>`; let v = false; $('dY').onclick = () => { v = true; d.close(); }; $('dN').onclick = () => d.close(); d.onclose = () => { d.onclose = null; res(v); }; d.showModal(); });
+  async function openProject(file) {
+    let d; try { d = JSON.parse(await file.text()); } catch (e) { toast(file.name + tr(' no es pot llegir: no és un JSON vàlid.'), 7000); return; }
+    const v3 = p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite);
+    if (!d || d.format !== 'guaitaNuvol' || !Array.isArray(d.escanejos)) { toast(file.name + tr(' no és una federació de guaitaNuvol.'), 7000); return; }
+    if (d.versio > 1) { toast(file.name + tr(' és d’una versió més nova de guaitaNuvol. Actualitza l’app per obrir-la.'), 8000); return; }
+    if (!v3(d.origen) || d.escanejos.some(e => !e || typeof e.fitxer !== 'string' || !Number.isFinite(e.gir_graus) || !v3(e.translacio))) { toast(file.name + tr(' està malmès: hi falten posicions d’escanejos.'), 7000); return; }
+    if (unsaved() && !await ask(tr('<h2>Hi ha canvis sense desar</h2><p>Si obres una altra federació, es perdran les posicions que no has desat.</p>'), tr('Obre-la igualment'))) return;
+    [...S.items].forEach(removeItem); $('hero').hidden = true; S.demo.s.visible = false; S.origin = d.origen; S.orgSet = true; S.fitted = true;
+    S.proj = { name: file.name, id: typeof d.id === 'string' ? d.id : Math.random().toString(36).slice(2, 12), h: REC.h.get(file) || null }; S.sig = 'espera'; recAdd(file);
+    S.items = d.escanejos.map((e, i) => ({ id: S.nid++, name: String(e.nom || e.fitxer), hex: /^#[0-9a-f]{6}$/i.test(e.color) ? e.color : PAL[i % PAL.length], state: 'lost', pend: e, a: e.gir_graus * Math.PI / 180, T: e.translacio, cap: e.reduit && e.reduit.punts > 0 ? e.reduit.punts : null, half: e.reduit ? e.reduit.vegades | 0 : 0 }));
+    if (d.limit_punts >= 1e5) S.budget = BUD.reduce((p, c) => Math.abs(c - d.limit_punts) < Math.abs(p - d.limit_punts) ? c : p); if (COLS[d.color]) VP.st.mode = d.color; if (d.mida_punt >= 1 && d.mida_punt <= 8) VP.st.size = d.mida_punt; if (BGS[d.fons]) setBg(d.fons);
+    if (d.llesca && Number.isFinite(d.llesca.alcada)) Object.assign(S.slice, { on: !!d.llesca.activa, z: d.llesca.alcada, t: Math.max(0.01, d.llesca.gruix || 0.1), set: true });
+    if (d.seccio && Array.isArray(d.seccio.min) && Array.isArray(d.seccio.max)) S.boxWait = { on: !!d.seccio.activa, rot: +d.seccio.gir_graus || 0, min: d.seccio.min, max: d.seccio.max };
+    S.meas = (d.mesures || []).filter(m => m && v3(m.a) && v3(m.b)).map(m => ({ a: V.sub(m.a, S.origin), b: V.sub(m.b, S.origin), ia: (S.items[(m.escanejos || [])[0]] || {}).id, ib: (S.items[(m.escanejos || [])[1]] || {}).id }));
+    const w = d.vista; if (w && v3(w.objectiu) && w.distancia > 0 && PN[w.projeccio]) { Object.assign(CAM, { proj: w.projeccio, theta: +w.theta || 0, phi: +w.phi || 1, dist: w.distancia, target: w.objectiu }); VP.matrix(); } else S.fitted = false;
+    $('wScans').hidden = false; $('wScans').classList.remove('fold'); rebound(); renderScans(); await autoLink();
+  }
+  /* la caixa es desa en metres; es torna a passar a fraccions quan ja hi ha tots els límits */
+  function boxRestore() { const w = S.boxWait; S.boxWait = null; S.box.rot = w.rot; const F = boxFrame(); [['x', F.ru], ['y', F.rw], ['z', F.rz]].forEach(([k, R], i) => { const f = v => Math.max(0, Math.min(1, (v - R[0]) / (R[1] - R[0]))); S.box[k + '0'] = w.min[i] == null ? 0 : f(w.min[i]); S.box[k + '1'] = w.max[i] == null ? 1 : f(w.max[i]); }); S.box.on = w.on; }
+
+  /* enllaça fitxers amb els escanejos que falten; retorna els que no hi tenen res a veure */
+  const lost = () => S.items.filter(i => i.state === 'lost'), low = s => s.toLowerCase();
+  async function linkFiles(files, only) {
+    const rest = [], got = [];
+    for (const f of files) {
+      const c = only ? [only, ...lost().filter(i => i !== only && i.pend.fitxer === only.pend.fitxer)] : lost().filter(i => low(i.pend.fitxer) === low(f.name)); if (!c.length) { rest.push(f); continue; }
+      let m, n = 0; try { m = await openMeta(f); } catch (e) { toast(f.name + ': ' + trE(e.message) + '.', 6000); continue; }
+      for (const it of c) { const e = it.pend, sc = m.scans.find(s => s.index === (e.index || 0)); if (!sc || !(e.guid && sc.guid ? e.guid === sc.guid && (!e.punts || e.punts === sc.count) : e.mida === f.size)) continue; attach(it, f, sc, e.visible !== false); got.push(it); n++; }
+      if (n) recAdd(f); else toast(tr`${f.name} no és el fitxer que es va federar${only ? '' : tr(', tot i que es diu igual')}. No s’ha enllaçat.`, 8000);
+    }
+    if (got.length) queue(got); else renderScans(); return rest;
+  }
+  async function dirFiles(dir) {
+    const want = new Set(lost().map(i => low(i.pend.fitxer))), out = []; let n = 0;
+    const go = async (d, lv) => { for await (const h of d.values()) { if (++n > 20000 || !want.size) return; if (h.kind === 'directory') { if (lv < 4) try { await go(h, lv + 1); } catch (e) { /* carpeta sense accés */ } } else if (want.has(low(h.name))) { const f = await h.getFile(); REC.h.set(f, h); out.push(f); want.delete(low(h.name)); } } };
+    await go(dir, 0); return out;
+  }
+  async function useDir(dir) { S.dir = dir; const l = await dirFiles(dir); await linkFiles(l); if (S.proj) recDB('readwrite', s => s.put(dir, 'dir:' + S.proj.id)).catch(() => {}); return l.length; }
+  async function autoLink() {
+    try { const dir = await recDB('readonly', s => s.get('dir:' + S.proj.id)); if (dir && await grant(dir, 'read')) await useDir(dir); } catch (e) { /* cap carpeta recordada, o sense permís */ }
+    const l = []; for (const r of REC.list) if (r.h && lost().some(i => i.pend.fitxer === r.name && i.pend.mida === r.size)) try { if (await r.h.queryPermission({ mode: 'read' }) === 'granted') { const f = await r.h.getFile(); REC.h.set(f, r.h); l.push(f); } } catch (e) { /* mogut */ }
+    if (l.length) await linkFiles(l);
+  }
+  $('lostDir').onclick = async () => { let d; try { d = await window.showDirectoryPicker({ id: 'guaitaNuvol-e57' }); } catch (e) { if (e.name !== 'AbortError') pickFiles(); return; } toast(tr('Buscant els E57 a ') + d.name + '…'); if (!await useDir(d)) toast(tr('En aquesta carpeta no hi ha cap dels fitxers que falten.'), 6000); };
+  $('lostFiles').onclick = () => pickFiles();
+  function locate(it) { const i = el('input'); i.type = 'file'; i.accept = '.e57'; i.onchange = () => { if (i.files[0]) linkFiles([i.files[0]], it); }; i.click(); }
+
+  /* ---------- alineació per punts ---------- */
+  const camNow = () => ({ target: CAM.target.slice(), theta: CAM.theta, phi: CAM.phi, dist: CAM.dist, proj: CAM.proj }), alG = r => loaded().filter(i => AL.role.get(i) === r), snap = () => new Map(loaded().map(i => [i, [i.a, i.t.slice()]]));
+  function alStart(it) {
+    if (busy()) { toast(tr('Espera que s’acabin de llegir els fitxers.')); return; } if (loaded().length < 2) { toast(tr('Per alinear calen dos escanejos oberts.')); return; } if (AL) alEnd();
+    AL = { it, vis: new Map(loaded().map(i => [i, i.scan.visible])), role: new Map(loaded().map(i => [i, i === it ? 'm' : i.scan.visible ? 'f' : 'o'])), pairs: [], cur: null, v: null, cam: {}, cuts: [S.slice.on, S.box.on], demo: S.demo.s.visible, undo: [], res: '', fit: false };
+    if (!alG('f').length) loaded().forEach(i => { if (i !== it) AL.role.set(i, 'f'); });
+    S.demo.s.visible = false; S.slice.on = S.box.on = false; S.mFrom = null; $('wSec').hidden = true; $('wAli').hidden = false; $('wAli').classList.remove('fold'); alView('m');
+  }
+  function alEnd() { if (!AL) return; const o = AL; AL = null; for (const [i, v] of o.vis) if (i.scan) i.scan.visible = v || o.role.get(i) === 'm'; [S.slice.on, S.box.on] = o.cuts; S.demo.s.visible = o.demo; $('wAli').hidden = true; setTool('nav'); rebound(); renderScans(); }
+  function alView(v) {
+    if (AL.v) AL.cam[AL.v] = camNow(); AL.v = v; loaded().forEach(i => { i.scan.visible = v === 'a' ? AL.role.get(i) !== 'o' : AL.role.get(i) === v; }); rebound(); renderScans(); setTool('align');
+    if (AL.cam[v]) VP.animate(AL.cam[v], 0, true); else fitAll(); alRender();
+  }
+  function alClick(h) {
+    const it = S.items.find(i => i.scan === h.scan); if (!it) return; const p = { it, r: untf(it, h.p) }; if (AL.v === 'a') { hint(tr('Per marcar punts, tria «Es mou» o «Fixos».')); return; }
+    if (AL.v === 'm') { AL.cur = { m: p }; alView('f'); } else if (!AL.cur) alView('m'); else { AL.pairs.push({ m: AL.cur.m, f: p }); AL.cur = null; AL.res = ''; alView('m'); }
+  }
+  /* aplica un moviment a tot el grup que es mou */
+  function alMove(d) { AL.undo.push(snap()); for (const i of alG('m')) setPlace(i, i.a + d.a, V.add(EN.rotZ(d.a, i.t), d.t)); }
+  function alUndo() { const u = AL && AL.undo.pop(); if (!u) { toast(tr('No hi ha res per desfer.')); return; } for (const [i, [a, t]] of u) if (i.scan) setPlace(i, a, t); AL.res = ''; rebound(); renderScans(); alRender(); }
+  function alFit() {
+    const r = EN.solve(AL.pairs.map(p => tf(p.m.it, p.m.r)), AL.pairs.map(p => tf(p.f.it, p.f.r))); if (r.spread < 0.15) { toast(tr('Els punts són massa junts en planta per calcular el gir. Marca’n un de més lluny.'), 6000); return; }
+    alMove(r); AL.fit = true; AL.cam.a = null; AL.res = tr`Encaixat amb ${AL.pairs.length} parelles. Error mitjà: ${fmt(r.rms * 100, 1)} cm.` + (r.rms > 0.1 ? tr(' És alt: comprova que cada parella marqui el mateix punt.') : AL.pairs.length === 2 ? tr(' Amb una tercera parella el resultat és més segur.') : ''); alView('a');
+  }
+  /* ajust fi: superfície contra superfície, a partir de la posició actual. Si no és fiable no mou res */
+  const WHY = { pocs: 'No hi ha prou superfícies planes per afinar.', poca: 'Els núvols comparteixen massa poca superfície per afinar.', lluny: 'L’ajust s’allunyaria massa de la posició actual. Marca punts i encaixa abans d’afinar.', insegur: 'La zona comuna no fixa una posició única: l’ajust podria quedar en un lloc fals.', pitjor: 'L’ajust no millora la posició actual.' };
+  function alPts(g, max, c) {
+    const tot = g.reduce((s, i) => s + i.scan.n, 0), L = g.map(i => VP.readPoints(i.scan, max * i.scan.n / tot)), o = new Float64Array(L.reduce((s, l) => s + l.length, 0)); let w = 0;
+    g.forEach((it, j) => { const l = L[j], cs = Math.cos(it.a), sn = Math.sin(it.a), x = it.t[0] - c[0], y = it.t[1] - c[1], z = it.t[2] - c[2]; for (let i = 0; i < l.length; i += 3) { o[w++] = cs * l[i] - sn * l[i + 1] + x; o[w++] = sn * l[i] + cs * l[i + 1] + y; o[w++] = l[i + 2] + z; } }); return o;
+  }
+  function alFine() {
+    if (!AL || AL.work || !alG('f').length) return; const me = AL; AL.work = true; AL.res = tr('Afinant…'); alRender();
+    setTimeout(() => {
+      if (AL !== me) return; try {
+        const c = tf(alG('f')[0], alC(alG('f')[0])), r = EN.refine(alPts(alG('m'), 1e6, c), alPts(alG('f'), 1.5e6, c));
+        if (r.ok) { alMove({ a: r.a, t: V.sub(V.add(r.t, c), EN.rotZ(r.a, c)) }); AL.fit = true; AL.res = tr`Afinat: ha corregit ${fmt(r.shift * 100, 1)} cm i ${fmt(Math.abs(deg(r.a)), 2)}°. Zona comuna: ${fmt(r.q1.comu * 100, 0)} %. La meitat de les superfícies comunes coincideixen a menys de ${fmt(Math.max(1, r.q1.med * 1000), 0)} mm.` + (r.q1.comu < 0.15 ? tr(' La zona comuna és petita: comprova-ho amb la llesca.') : ''); }
+        else AL.res = tr(WHY[r.why]) + tr(' No s’ha mogut res.');
+      } catch (e) { AL.res = tr('No s’ha pogut afinar: ') + e.message; } AL.work = false; if (AL.v === 'a') { rebound(); renderScans(); alRender(); } else alView('a');
+    }, 60);
+  }
+  const alC = it => { const l = it.samp[0], n = l.length / 3, c = [0, 0, 0]; for (let i = 0; i < l.length; i++) c[i % 3] += l[i] / n; return c; };
+  const alPos = it => { const c = alC(it), o = V.sub(V.add(c, it.O), S.origin); return [...V.sub(tf(it, c), o), deg(it.a)]; }; /* respecte de la posició del fitxer */
+  function alHand(k, v) {
+    const it = AL.it, c = tf(it, alC(it)), d = alPos(it);
+    if (k === 3) { const a = v * Math.PI / 180 - it.a; alMove({ a, t: V.sub(c, EN.rotZ(a, c)) }); } else { const t = [0, 0, 0]; t[k] = v - d[k]; alMove({ a: 0, t }); } AL.res = ''; rebound(); renderScans(); alRender();
+  }
+  function alRender() {
+    if (!AL) return; const R = $('alRoles'); $('alT').textContent = tr('Alinea ') + AL.it.name; R.innerHTML = '';
+    for (const i of loaded()) {
+      const r = el('div', 'ar', `<span class="nm" title="${esc(i.name)}">${esc(i.name)}</span>`), g = el('div', 'sg r3');
+      for (const [k, l] of [['f', tr('Fix')], ['m', tr('Es mou')], ['o', tr('Fora')]]) { const b = el('button', AL.role.get(i) === k ? 'on' : '', l); b.disabled = i === AL.it && k !== 'm'; b.setAttribute('aria-pressed', String(AL.role.get(i) === k)); b.onclick = () => { AL.role.set(i, k); if (!alG('f').length) toast(tr('Cal almenys un escaneig fix.')); const v = AL.v; AL.v = null; AL.cam = {}; alView(v); }; g.append(b); }
+      r.append(g); R.append(r);
+    }
+    document.querySelectorAll('#alSeg [data-v]').forEach(b => { b.classList.toggle('on', b.dataset.v === AL.v); b.setAttribute('aria-pressed', String(b.dataset.v === AL.v)); });
+    const n = AL.pairs.length + 1, msg = AL.v === 'm' ? tr`Marca el punt ${n} a l’escaneig que es mou.` : AL.v === 'f' ? (AL.cur ? tr`Ara marca el mateix punt ${n} als fixos.` : tr('Primer marca el punt a l’escaneig que es mou.')) : tr('Comprova l’encaix girant la vista o amb la llesca.'); $('alMsg').textContent = msg; hint(msg);
+    const P = $('alPairs'); P.innerHTML = ''; AL.pairs.forEach((p, j) => { const e = V.dist(tf(p.m.it, p.m.r), tf(p.f.it, p.f.r)), r = el('div', 'ap2', `<i>${j + 1}</i><span>${AL.fit ? tr('Error ') + fmt(e * 100, 1) + ' cm' : tr('Parella marcada')}</span>`), b = el('button', 'xb', '<svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>'); b.setAttribute('aria-label', tr('Esborra la parella ') + (j + 1)); b.onclick = () => { AL.pairs.splice(j, 1); alRender(); VP.redraw(); }; r.append(b); P.append(r); });
+    $('alFit').disabled = AL.pairs.length < 2 || !alG('f').length; $('alUndo').disabled = !AL.undo.length; $('alRes').textContent = AL.res; $('alRes').hidden = !AL.res; $('alOrg').disabled = !alG('m').some(moved);
+    const d = alPos(AL.it); ['alX', 'alY', 'alZ', 'alA'].forEach((id, k) => { if (document.activeElement !== $(id)) $(id).value = fmt(Math.abs(d[k]) < 5e-4 ? 0 : d[k], k === 3 ? 2 : 3); }); $('alFine').disabled = !!AL.work || !alG('f').length; VP.redraw();
+  }
+  function alDraw(g, line) {
+    const put = (p, n, c) => { const q = VP.project(tf(p.it, p.r)); if (q[2] <= 0.02) return; g.fillStyle = c; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(q[0], q[1], 9, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#fff'; g.font = '700 11px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n, q[0], q[1] + 0.5); };
+    [...AL.pairs, ...(AL.cur ? [AL.cur] : [])].forEach((p, j) => { if (AL.v === 'a' && p.f) { g.strokeStyle = '#fff'; g.lineWidth = 1.5; line(tf(p.m.it, p.m.r), tf(p.f.it, p.f.r)); } if (AL.v !== 'f') put(p.m, j + 1, '#C0128F'); if (AL.v !== 'm' && p.f) put(p.f, j + 1, '#0A7F96'); });
+  }
+  $('alSeg').onclick = e => { const b = e.target.closest('[data-v]'); if (b) alView(b.dataset.v); }; $('alFit').onclick = alFit; $('alFine').onclick = alFine; $('alUndo').onclick = alUndo; $('alEnd').onclick = alEnd;
+  $('alOrg').onclick = () => { AL.undo.push(snap()); for (const i of alG('m')) setPlace(i, 0, V.sub(i.O, S.origin)); AL.res = ''; AL.fit = false; rebound(); renderScans(); alRender(); };
+  ['alX', 'alY', 'alZ', 'alA'].forEach((id, k) => {
+    const i = $(id), dg = k === 3 ? 2 : 3; i.onchange = () => { const v = parseNum(i.value); if (v == null) toast(tr('Escriu un nombre, per exemple 0,25.')); else alHand(k, v); };
+    i.onkeydown = e => { const s = { ArrowUp: 1, ArrowDown: -1 }[e.key]; if (e.key === 'Enter') { i.blur(); return; } if (!s) return; e.preventDefault(); alHand(k, alPos(AL.it)[k] + (k === 3 ? 0.1 : 0.01) * (e.shiftKey ? 10 : 1) * s); i.value = fmt(alPos(AL.it)[k], dg); };
+  });
+
+  /* ---------- canvi d'idioma: es torna a escriure tot, sense tocar els escanejos ---------- */
+  function setLang(l) {
+    LANG = l; store.set('lang', l); closeMenus(); pageLang(); LANGF.forEach(f => f()); setTheme(theme()); $('stTool').textContent = tr(TOOLS[S.tool][0]); hint(tr(TOOLS[S.tool][1])); if (AL) { AL.res = ''; alRender(); }
+    foldProf(S.fold); renderRec(); renderScans(); syncAll(); $('toast').hidden = true; VP.redraw();
+  }
+  $('langBtn').onclick = () => setLang(LANG === 'en' ? 'ca' : 'en');
+
+  /* ---------- sincronització ---------- */
+  function camChanged() { if (typeof VP === 'undefined' || !VP) return; drawCube(); if (!$('navPanel').hidden) syncNav(); }
+  function syncNav() { $('navBtnTxt').textContent = tr(PN[CAM.proj]); document.querySelectorAll('#navPanel [data-a]').forEach(b => { const on = navOn(b.dataset.a); b.classList.toggle('on', on); }); }
+  function syncAll() { syncNav(); syncRail(); syncSec(); syncSlice(); document.querySelectorAll('#colSeg [data-c]').forEach(b => { const on = b.dataset.c === VP.st.mode; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); $('ptSize').value = VP.st.size; $('ptSizeV').textContent = fmt(VP.st.size, 1); $('budget').value = S.budget; $('stPts').textContent = loaded().length ? fmtN(VP.visibleN()) + tr(' punts a la vista') : ''; drawCube(); }
+  setTheme(store.get('theme', matchMedia('(prefers-color-scheme:light)').matches ? 'light' : 'dark')); $('view').className = 'bg-' + S.bg; makeDemo(); setTool('nav'); if (innerWidth <= 700) $('wScans').classList.add('fold'); $('wScans').hidden = false; renderScans(); $('recX').onclick = recClear; recLoad(); foldProf(store.get('fold', innerWidth <= 700)); syncAll();
+  /* publicada en un web, es pot instal·lar i funciona sense connexió; oberta des del disc no cal res */
+  if (/^https?:$/.test(location.protocol) && 'serviceWorker' in navigator && document.documentElement.dataset.pwa) { const l = el('link'); l.rel = 'manifest'; l.href = 'manifest.webmanifest'; document.head.append(l); navigator.serviceWorker.register('sw.js').catch(() => {}); }
+  window.guaitaNuvol = { setLang, lang: () => LANG, S, VP, REC, align: () => AL, projData, setPlace, openFiles, version: VER };
+})();
+</script>
+</body></html>
