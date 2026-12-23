@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.7.1
+New icon: the Guaita logo made of points. / Icona nova: el logo Guaita fet de punts.
+
 ## 0.7.0
 Initial public release. Catalan and English in the same file, with a language button; user guides in both languages; installable as an app (PWA). /
 Primera publicació. Català i anglès al mateix fitxer, amb botó d'idioma; ajudes en tots dos; instal·lable com a aplicació (PWA).
