@@ -49,10 +49,22 @@ footer{border-top:1px solid var(--bd);background:var(--bg2);padding:30px 0 40px;
 footer a{color:var(--a)}
 .note{margin:0 0 10px;line-height:1.55}.note b{color:var(--tx)}.card a{color:var(--a)}
 .shot{width:100%;height:auto;display:block;border:1px solid var(--bd)}
+/* Nadal, com a guaitaMón: neu i felicitació, del 8 de desembre al 9 de gener */
+.nadal{display:none}
+html[data-nadal] .neu{display:block}html[data-nadal] .nadal-chip{display:inline-flex}
+.nadal-chip{align-items:center;gap:9px;margin:26px 0 10px 10px;border:1px solid var(--bd);padding:2px 10px;font:12px 'IBM Plex Mono',ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--a4);vertical-align:top}
+:root[data-t=l] .nadal-chip{color:var(--tx)}
+.neu{position:fixed;inset:0;z-index:4;pointer-events:none;overflow:hidden}
+.neu i{position:absolute;top:-12px;border-radius:50%;background:var(--tx);animation:neu linear infinite}
+:root[data-t=l] .neu i{background:#7f95ab}
+@keyframes neu{from{transform:translate(0,0)}to{transform:translate(22px,115vh)}}
+@media (prefers-reduced-motion:reduce){.neu{display:none!important}}
+@media (max-width:560px){.nadal-chip{margin:0 0 10px}}
 </style></head><body>
 <div class="top"><button data-l="ca" class="on">CA</button><button data-l="en">EN</button><button id="th" title="Tema / Theme" aria-label="Tema / Theme">◐</button></div>
 <header class="hero"><div class="wrap"><div class="brand"><span class="cells"><span></span><span></span><span></span><span></span></span>GUAITA<small>nuvol</small></div>
 <span class="tag mono" lang="ca">SBS BIM Consulting presenta</span><span class="tag mono" lang="en">SBS BIM Consulting presents</span>
+<span class="nadal nadal-chip"><svg width="14" height="14" viewBox="-12 -12 24 24" aria-hidden="true"><polygon points="0,-11 3,-3 11,0 3,3 0,11 -3,3 -11,0 -3,-3" fill="currentColor"/></svg><span lang="ca">Bon Nadal i bon any</span><span lang="en">Merry Christmas &amp; Happy New Year</span></span>
 <img src="app/icon.svg" width="112" height="112" alt="" style="display:block;margin:6px 0 18px"><h1>Guaita <em>Nuvol</em> 0.7.1N</h1>
 <p class="lead" lang="ca">Obre núvols de punts E57 al navegador, talla’ls per veure’n la planta, mesura’ls i encaixa’ls entre ells. És un sol fitxer HTML: els escanejos no surten mai del teu ordinador.</p><p class="lead" lang="en">Open E57 point clouds in the browser, cut them to see the plan, measure them and fit them to each other. It is a single HTML file: your scans never leave your computer.</p>
 <div class="cta" lang="ca"><a class="btn pri" href="app/?lang=ca" target="_blank" rel="noopener" data-gc="obre/guaitaNuvol-ca">Obre l’app</a><a class="btn" href="app/HLP_guaitaNuvol-ajuda.html" data-gc="manual/guaitaNuvol-ca">Manual d’ús</a><a class="btn" href="app/index.html" download="guaitaNuvol_v0.7.1N.html" data-gc="descarrega/guaitaNuvol">Descarrega l’HTML</a></div><div class="cta" lang="en"><a class="btn pri" href="app/?lang=en" target="_blank" rel="noopener" data-gc="obre/guaitaNuvol-en">Open the app</a><a class="btn" href="app/HLP_guaitaNuvol-help_EN.html" data-gc="manual/guaitaNuvol-en">User guide</a><a class="btn" href="app/index.html" download="guaitaNuvol_v0.7.1N.html" data-gc="descarrega/guaitaNuvol">Download the HTML</a></div></div></header>
@@ -71,6 +83,9 @@ let l0;try{l0=localStorage.getItem('gnuvol_l')}catch(e){}
 setL(l0||(/^(ca|es)/i.test(navigator.language||'ca')?'ca':'en'));
 document.querySelectorAll('.top [data-l]').forEach(b=>b.onclick=()=>setL(b.dataset.l));
 document.querySelectorAll('.ml').forEach(e=>{const a=e.dataset.u+'@'+e.dataset.d,k=document.createElement('a');k.href='mailto:'+a+'?subject='+encodeURIComponent('[guaitaNuvol 0.7.1N] ');k.textContent=a;e.replaceWith(k)});
+/* Nadal: les mateixes dates que la caseta de l'app, segons l'ordinador de qui mira la pàgina */
+{const d=new Date(),m=d.getMonth(),n=d.getDate();if((m==11&&n>=8)||(m==0&&n<10)){R.dataset.nadal=1;const w=document.createElement('div');w.className='nadal neu';w.setAttribute('aria-hidden','true');
+for(let i=0;i<28;i++){const f=document.createElement('i'),z=3+i*7%4;f.style.cssText=`left:${(i*37+11)%100}%;width:${z}px;height:${z}px;opacity:${.45+i*13%5*.1};animation-duration:${11+i*5%9}s;animation-delay:-${i*17%13}s`;w.append(f)}document.body.append(w)}}
 /* Estadístiques (GoatCounter, sense galetes): només a la pàgina pública. L'app no porta comptador. */
 if(location.hostname==='subi2.github.io'){const g=document.createElement('script');g.async=true;g.src='https://gc.zgo.at/count.js';g.setAttribute('data-goatcounter','https://guaitaapps.goatcounter.com/count');document.head.appendChild(g)}
 document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[data-gc]');if(a&&window.goatcounter&&window.goatcounter.count){const n=a.getAttribute('data-gc');window.goatcounter.count({path:n,title:n,event:true})}});
