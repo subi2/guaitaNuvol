@@ -10,7 +10,7 @@ Visor de núvols de punts E57 en un sol fitxer HTML, sense connexió i sense bib
 
 - Diversos E57 alhora, amb límit de punts i reducció per escaneig
 - Llesca horitzontal controlada pel perfil d'alçades i caixa de secció
-- Mesures entre punts i captura en PNG
+- Mesures entre punts, etiquetes amb exportació a CSV i captura en PNG
 - Alineació per punts i ajust fi automàtic entre superfícies
 - Federació `.gnuvol.json`: la posició de cada E57, sense punts
 
@@ -24,7 +24,7 @@ E57 point cloud viewer in a single HTML file, offline and with no third-party li
 
 - Several E57 files at once, with a point limit and per-scan reduction
 - Horizontal slice driven by the height profile, and section box
-- Measurements between points and PNG snapshots
+- Measurements between points, labels with CSV export, and PNG snapshots
 - Alignment by points and automatic fine adjustment between surfaces
 - `.gnuvol.json` federation: the position of each E57, without points
 

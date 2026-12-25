@@ -1,7 +1,7 @@
-/* guaitaNuvol 0.7.1N · service worker: fa funcionar l'app sense connexió.
+/* guaitaNuvol 0.8.0 · service worker: fa funcionar l'app sense connexió.
    SPDX-License-Identifier: AGPL-3.0-only · © 2026 SBS BiM Consulting, Jordi Subirós
    Xarxa primer (sempre es veu l'última versió) i memòria cau com a reserva. */
-const CACHE = 'guaita-nuvol-0.7.1N';
+const CACHE = 'guaita-nuvol-0.8.0';
 const SHELL = ['./', 'HLP_guaitaNuvol-ajuda.html', 'HLP_guaitaNuvol-help_EN.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-512-maskable.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k.startsWith('guaita-nuvol-')).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

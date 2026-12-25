@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.8.0
+Labels on points of the cloud: number, text, colour and coordinates; list, CSV export, saved in the federation. / Etiquetes a punts del núvol: número, text, color i coordenades; llista, exportació a CSV i desades a la federació.
+
 ## 0.7.1N
 The sample house is decorated for Christmas from 8 December to 9 January, by the computer's date. / La caseta de mostra surt adornada de Nadal del 8 de desembre al 9 de gener, segons la data de l'ordinador.
 
